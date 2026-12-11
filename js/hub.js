@@ -16,6 +16,7 @@
     { id: 'chess', cat: 'Board', players: '2 players · TV mode' },
     { id: 'checkers', cat: 'Board', players: '2 players · TV mode' },
     { id: 'eights', cat: 'Cards', players: 'Up to 6 · TV mode' },
+    { id: 'drop', cat: 'Bluffing', players: '2 players · TV mode' },
     { id: 'moreless', cat: 'Quiz', players: 'Up to 8 · TV mode' },
     { id: 'measure', cat: 'Quiz', players: 'Up to 8 · TV mode' },
   ].map(c => Object.assign({ name: GAMES[c.id] && GAMES[c.id].name, blurb: GAMES[c.id] && GAMES[c.id].blurb }, c));
@@ -34,6 +35,8 @@
   const partnerName = () => (partner && partner.name) || 'Partner';
   const mySeat = rec => (rec.seats && rec.seats[1] === O.me() ? 1 : 0);
   const parse = s => { try { return typeof s === 'string' ? JSON.parse(s) : s; } catch (e) { return null; } };
+  // In a secret game (Last Drop) it can be both players' move at once.
+  const onMove = (g, s, seat) => (g.secret ? g.canAct(s, seat) : g.turn(s) === seat);
   const gameName = t => (t === 'sudoku' ? 'Sudoku' : (GAMES[t] && GAMES[t].name) || t);
 
   // ------------------------------------------------------------- connection
@@ -108,7 +111,7 @@
         BL.toast(`${gameName(r.type)} with ${partnerName()} is finished`, { label: 'See', run: () => openOnline(gid) });
       }
     }
-    for (const [gid, r] of Object.entries(games)) if (['chess', 'four', 'eights', 'checkers'].includes(r.type) && r.status === 'over' && r.winner != null) recordOnline(r.type, gid, r);
+    for (const [gid, r] of Object.entries(games)) if (['chess', 'four', 'eights', 'checkers', 'drop'].includes(r.type) && r.status === 'over' && r.winner != null) recordOnline(r.type, gid, r);
     for (const [gid, r] of Object.entries(games)) if (r.type === 'words' && r.status === 'over' && r.winner != null && window.BLMenus.words) window.BLMenus.words.recordDuel(gid, r, mySeat(r));
     firstLoad = false;
     renderHub();
@@ -120,7 +123,8 @@
   function isMyMove(r) {
     const seat = mySeat(r);
     if (r.kind === 'race') { const p = parse(r.prog && r.prog[seat]); return !(p && p.done); }
-    return r.turn === seat;
+    const g = GAMES[r.type], s = g && g.secret && parse(r.state);
+    return s ? onMove(g, s, seat) : r.turn === seat;
   }
 
   // -------------------------------------------------------------------- hub
@@ -372,7 +376,7 @@
 
   // ------------------------------------------------------------------ bots
   // Chess and Four in a Row bots think in a worker so the board stays smooth.
-  const BOT_AI = { chess: () => window.ChessAI, four: () => window.FourAI, checkers: () => window.CheckersAI };
+  const BOT_AI = { chess: () => window.ChessAI, four: () => window.FourAI, checkers: () => window.CheckersAI, drop: () => window.DropAI };
   const workers = {}, thinkJobs = new Map();
   let thinkId = 0;
   function think(type, state, level, time) {
@@ -421,7 +425,7 @@
     const t0 = Date.now();
     let mv = null;
     try { mv = await think(m.type, before, m.bot.level); } catch (e) { mv = null; }
-    const wait = (m.type === 'four' ? 650 : 450) - (Date.now() - t0);
+    const wait = (m.type === 'four' || m.type === 'drop' ? 650 : 450) - (Date.now() - t0);
     if (wait > 0) await new Promise(r => setTimeout(r, wait));
     m.thinking = false;
     if (match !== m || m.state !== before) return;
@@ -448,7 +452,7 @@
     st.partner[k] = (st.partner[k] || 0) + 1;
     BL.store.set(type + 'Stats', st);
   }
-  const LOCAL_SAVE = ['chess', 'four', 'eights', 'checkers'];
+  const LOCAL_SAVE = ['chess', 'four', 'eights', 'checkers', 'drop'];
   function resumeLocal(type) {
     const saved = BL.store.get(type + 'Local', null);
     if (!saved || !saved.state) { openLocal(type, 'menu'); return; }
@@ -614,7 +618,7 @@
   // When it's someone else's turn and they're in the game, you can hurry them: they
   // get 30 seconds, then a sensible move is made for them and the game moves on.
   const HURRY_MS = 30000;
-  const HURRY_GAMES = ['chess', 'four', 'checkers', 'eights'];
+  const HURRY_GAMES = ['chess', 'four', 'checkers', 'eights', 'drop'];
   const turnKey = s => `${s.turn}:${s.moves ? s.moves.length : ''}:${s.ev != null ? s.ev : s.log ? s.log.length : ''}`;
   function hurryInfo(m) {
     if (!m || !m.state || !HURRY_GAMES.includes(m.type) || m.local || m.solo || m.bot || m.cardBots) return null;
@@ -623,7 +627,7 @@
     if (g.over(s) || (m.rec && m.rec.status === 'over')) return null;
     const slow = g.turn(s), h = m.rec && m.rec.hurry;
     const active = h && h.seat === slow && h.key === turnKey(s) ? h : null;
-    return { slow, mine: slow === m.seat, active };
+    return { slow, mine: onMove(g, s, m.seat), active };
   }
   function slowHere(m, seat) {
     if (m.room) { const uid = m.rec && m.rec.seats && m.rec.seats[seat]; return !!(uid && m.rec.here && m.rec.here[uid]); }
@@ -871,6 +875,7 @@
       local: match.local, solo: match.solo, toast: BL.toast, send: submit,
       mode: match.bot ? 'bot' : match.fuseBots || match.cardBots ? 'bots' : match.quizSolo ? 'practice' : match.local ? 'local' : match.solo ? 'solo' : 'online',
       thinking: () => !!(match && match.thinking),
+      redraw: () => renderMatch(),
       startLive: async () => {
         if (!match || !match.gid || !partner) return;
         await O.update(partner.pid, match.gid, rec => { if (rec.startAt || rec.status !== 'active') return undefined; rec.startAt = O.now() + 3500; return rec; }).catch(() => BL.toast('Couldn’t start the race. Check your connection.'));
@@ -1022,6 +1027,9 @@
     return '';
   }
 
+  // A view can keep the result back until its last reveal has been seen.
+  const resultHeld = () => !!(match.inst.holdResult && match.inst.holdResult());
+
   function renderPlayHead() {
     if (!match || $('#play').hidden) return;
     const g = match.game, s = match.state, n = names(), rec = match.rec;
@@ -1041,27 +1049,27 @@
     }
     let sub = '';
     if (match.solo) sub = match.soloCfg && match.soloCfg.kind === 'daily' ? 'Daily word' : match.soloCfg && match.soloCfg.kind === 'link' ? `${s.by || 'A friend'}’s word` : 'Practice';
-    else if (match.bot) sub = g.over(s) ? 'Game over' : match.thinking ? 'The bot is thinking…' : g.turn(s) === match.seat ? 'Your move' : 'Bot’s move';
+    else if (match.bot) sub = g.over(s) ? 'Game over' : match.thinking ? 'The bot is thinking…' : onMove(g, s, match.seat) ? 'Your move' : 'Bot’s move';
     else if (match.cardBots) { const b = s.players.length - 1; sub = `${b} bot${b === 1 ? '' : 's'} · ${g.over(s) ? 'Game over' : g.turn(s) === match.seat ? 'Your turn' : `${n[g.turn(s)]}’s turn`}`; }
     else if (match.local) sub = g.over(s) ? 'On this phone' : `On this phone · ${n[g.turn(s)]}’s turn`;
     else if (match.room && g.kind === 'race') sub = `Room ${match.room}${rec && rec.screen ? ' · on the TV' : ''} · first to solve wins`;
-    else if (match.room) sub = `Room ${match.room}${rec && rec.screen ? ' · on the TV' : ''} · ${g.over(s) ? 'Game over' : g.turn(s) === match.seat ? 'Your turn' : `${n[g.turn(s)]}’s turn`}`;
+    else if (match.room) sub = `Room ${match.room}${rec && rec.screen ? ' · on the TV' : ''} · ${g.over(s) ? 'Game over' : onMove(g, s, match.seat) ? 'Your turn' : `${n[g.turn(s)]}’s turn`}`;
     else {
       const p = partnerOnline();
       const withMe = p && p.game === match.gid;
-      if (rec && rec.status === 'over') sub = resultText(rec);
+      if (rec && rec.status === 'over') sub = resultHeld() ? 'Last round' : resultText(rec);
       else if (match.type === 'words' && s.mode === 'custom') sub = s.guesser === match.seat ? `${partnerName()}’s word` : `${partnerName()} is guessing your word`;
       else if (match.type === 'words' && s.mode === 'live') sub = rec && rec.startAt ? 'Live race' : 'Live race. Start when you’re both here';
       else if (g.kind === 'race') sub = g.done(match.mine) ? `Waiting for ${partnerName()}` : 'Same word for both of you';
       else if (match.type === 'fuse' && !s.started) sub = 'Live game. Start when you’re both here';
-      else sub = (rec && rec.mode === 'live' ? `Live ${rec.tc || ''} · ` : rec && rec.mode === 'turns' ? 'Take turns · ' : '') + (s.turn === match.seat ? 'Your turn' : `${partnerName()}’s turn`);
+      else sub = (rec && rec.mode === 'live' ? `Live ${rec.tc || ''} · ` : rec && rec.mode === 'turns' ? 'Take turns · ' : '') + (onMove(g, s, match.seat) ? 'Your turn' : `${partnerName()}’s turn`);
       if (withMe) sub += ` · ${partnerName()} is here`;
     }
     $('#p-sub').textContent = sub;
     $('#p-sub').classList.toggle('live', !match.local && !match.solo && !!(partnerOnline() && partnerOnline().game === match.gid));
 
     const seats = [0, 1];
-    if (match.solo || match.room || ['chess', 'fuse', 'four', 'eights', 'checkers'].includes(match.type) || (match.type === 'words' && s.mode === 'custom')) { $('#p-players').innerHTML = ''; return; }
+    if (match.solo || match.room || ['chess', 'fuse', 'four', 'eights', 'checkers', 'drop'].includes(match.type) || (match.type === 'words' && s.mode === 'custom')) { $('#p-players').innerHTML = ''; return; }
     const label = i => {
       if (match.type === 'chess') return i === 0 ? 'White' : 'Black';
       if (match.type === 'eights') return `${s.hands[i].length} card${s.hands[i].length === 1 ? '' : 's'}`;
@@ -1080,7 +1088,7 @@
     let snap;
     if (g.kind === 'turns') {
       const over = g.over(s) || (match.rec && match.rec.status === 'over');
-      const viewer = match.local ? (match.type === 'eights' || match.type === 'fuse' ? g.turn(s) : 0) : match.seat;
+      const viewer = match.local ? (match.type === 'eights' || match.type === 'fuse' || g.secret ? g.turn(s) : 0) : match.seat;
       const can = match.local || (g.canAct ? g.canAct(s, match.seat) : g.turn(s) === match.seat);
       snap = { state: s, viewer, canAct: !over && can, draft: match.draft };
     } else {
@@ -1095,6 +1103,7 @@
 
   function renderResult() {
     const m = match, g = m.game, box = $('#p-result');
+    if (resultHeld()) { box.hidden = true; return; }
     if (m.type === 'fuse' && window.BLMenus.fuse && window.BLMenus.fuse.renderResult(box, m)) return;
     if (m.cardBots && window.BLMenus.eights && window.BLMenus.eights.renderResult(box, m, menuApi)) return;
     if (m.quizSolo && window.BLMenus[m.type] && window.BLMenus[m.type].renderResult(box, m, menuApi)) return;

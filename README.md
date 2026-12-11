@@ -29,6 +29,10 @@ both in the app, and take-your-turn when you're not.
   count is wiped so you can type the next one. Two ways to play: Pass the fuse, or Last Word (everyone types at once and the last one in
   loses a life). Play bots (three skill levels), practice alone, challenge your partner, or open a
   party room for up to 8 phones.
+- **Last Drop**: a bluffing game for two. You each have one bottle of water and secretly pour some into a glass
+  each round. The bigger pour gets a point; when a bottle runs dry the game ends, with one last point for whoever
+  still has water. Three bot levels (Easy, Medium, Hard), live or take-turns games with your partner, rooms, and
+  pass and play. The amounts stay off the screen until the end, when every round is shown side by side.
 - **More or Less**: higher or lower. You see how many people look up a topic on Wikipedia each month; did
   the next one get more or less? Everyone answers at once with 3 lives, and whoever lasts longest wins. Alone,
   see how many you can get right. 304 topics, numbers from the Wikimedia pageviews API (`tools/gen-moreless.py`).
@@ -39,13 +43,13 @@ both in the app, and take-your-turn when you're not.
   guess. Most points after 5, 10 or 15 rounds wins. Feet or meters.
 - **TV mode** (every game): open Blueline in a TV's web browser, or on a laptop plugged into the TV, and
   tap TV mode in any game's menu. The screen shows a room code and QR code, everyone joins on their
-  phones, and the game plays out on the big screen: Short Fuse letters and lives, the Four in a Row board,
+  phones, and the game plays out on the big screen: Short Fuse letters and lives, the Last Drop glasses, the Four in a Row board,
   the Crazy Eights table, the chess and checkers boards, every Word Duel board (colors only), and every
   Sudoku racer's progress.
 - **Rooms**: every game can also be played with anyone who has the room code, no linking needed.
   Word Duel and Sudoku rooms are races for up to 8. More or Less and Measure Up can send your partner a duel
   invite that pops up on their phone.
-- **Hurry up**: in Chess, Checkers, Four in a Row and Crazy Eights against your partner or in a room, tap
+- **Hurry up**: in Chess, Checkers, Four in a Row, Crazy Eights and Last Drop against your partner or in a room, tap
   Hurry up while it's someone else's turn (and they're in the game). They get 30 seconds; then a sensible
   move is made for them and the game moves on. The countdown shows on everyone's phone and on the TV.
 
@@ -81,6 +85,7 @@ node tools/test-fuse.js          # Short Fuse
 node tools/test-four.js          # Four in a Row sizes and bot levels
 node tools/test-eights.js        # Crazy Eights house rules, 2-6 players, bots
 node tools/test-checkers.js      # Checkers rules and bot levels
+node tools/test-drop.js          # Last Drop rules and bots
 node tools/test-quiz.js          # More or Less and Measure Up
 ```
 
