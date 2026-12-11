@@ -16,6 +16,7 @@
     { id: 'chess', cat: 'Board', players: '2 players · TV mode' },
     { id: 'checkers', cat: 'Board', players: '2 players · TV mode' },
     { id: 'eights', cat: 'Cards', players: 'Up to 6 · TV mode' },
+    { id: 'lucky', cat: 'Cards', players: 'Up to 8 · TV mode' },
     { id: 'drop', cat: 'Bluffing', players: '2 players · TV mode' },
     { id: 'moreless', cat: 'Quiz', players: 'Up to 8 · TV mode' },
     { id: 'measure', cat: 'Quiz', players: 'Up to 8 · TV mode' },
@@ -35,8 +36,9 @@
   const partnerName = () => (partner && partner.name) || 'Partner';
   const mySeat = rec => (rec.seats && rec.seats[1] === O.me() ? 1 : 0);
   const parse = s => { try { return typeof s === 'string' ? JSON.parse(s) : s; } catch (e) { return null; } };
-  // In a secret game (Last Drop) it can be both players' move at once.
-  const onMove = (g, s, seat) => (g.secret ? g.canAct(s, seat) : g.turn(s) === seat);
+  // In a secret game (Last Drop), or between rounds in a shared one (Lucky Seven), it can
+  // be more than one player's move at once.
+  const onMove = (g, s, seat) => (g.secret || g.shared ? g.canAct(s, seat) : g.turn(s) === seat);
   const gameName = t => (t === 'sudoku' ? 'Sudoku' : (GAMES[t] && GAMES[t].name) || t);
 
   // ------------------------------------------------------------- connection
@@ -111,7 +113,7 @@
         BL.toast(`${gameName(r.type)} with ${partnerName()} is finished`, { label: 'See', run: () => openOnline(gid) });
       }
     }
-    for (const [gid, r] of Object.entries(games)) if (['chess', 'four', 'eights', 'checkers', 'drop'].includes(r.type) && r.status === 'over' && r.winner != null) recordOnline(r.type, gid, r);
+    for (const [gid, r] of Object.entries(games)) if (['chess', 'four', 'eights', 'checkers', 'drop', 'lucky'].includes(r.type) && r.status === 'over' && r.winner != null) recordOnline(r.type, gid, r);
     for (const [gid, r] of Object.entries(games)) if (r.type === 'words' && r.status === 'over' && r.winner != null && window.BLMenus.words) window.BLMenus.words.recordDuel(gid, r, mySeat(r));
     firstLoad = false;
     renderHub();
@@ -123,7 +125,7 @@
   function isMyMove(r) {
     const seat = mySeat(r);
     if (r.kind === 'race') { const p = parse(r.prog && r.prog[seat]); return !(p && p.done); }
-    const g = GAMES[r.type], s = g && g.secret && parse(r.state);
+    const g = GAMES[r.type], s = g && (g.secret || g.shared) && parse(r.state);
     return s ? onMove(g, s, seat) : r.turn === seat;
   }
 
@@ -343,7 +345,7 @@
     startFuse: cfg => startFuse(cfg),
     startQuiz: (type, cfg) => startQuiz(type, cfg),
     startCards: cfg => startCards(cfg),
-    resumeCards: () => resumeCards(),
+    resumeCards: type => resumeCards(type),
     openRoom: (code, seat, type) => openRoom(code, seat, type),
     openMenu: type => (type === 'sudoku' ? BL.show('home') : openMenu(type)),
     menuId: () => menuId,
@@ -452,7 +454,7 @@
     st.partner[k] = (st.partner[k] || 0) + 1;
     BL.store.set(type + 'Stats', st);
   }
-  const LOCAL_SAVE = ['chess', 'four', 'eights', 'checkers', 'drop'];
+  const LOCAL_SAVE = ['chess', 'four', 'eights', 'checkers', 'drop', 'lucky'];
   function resumeLocal(type) {
     const saved = BL.store.get(type + 'Local', null);
     if (!saved || !saved.state) { openLocal(type, 'menu'); return; }
@@ -618,7 +620,7 @@
   // When it's someone else's turn and they're in the game, you can hurry them: they
   // get 30 seconds, then a sensible move is made for them and the game moves on.
   const HURRY_MS = 30000;
-  const HURRY_GAMES = ['chess', 'four', 'checkers', 'eights', 'drop'];
+  const HURRY_GAMES = ['chess', 'four', 'checkers', 'eights', 'drop', 'lucky'];
   const turnKey = s => `${s.turn}:${s.moves ? s.moves.length : ''}:${s.ev != null ? s.ev : s.log ? s.log.length : ''}`;
   function hurryInfo(m) {
     if (!m || !m.state || !HURRY_GAMES.includes(m.type) || m.local || m.solo || m.bot || m.cardBots) return null;
@@ -651,7 +653,7 @@
     m.autoBusy = true;
     const g = m.game, s = m.state, key = turnKey(s);
     let mv = null;
-    try { mv = m.type === 'eights' ? g.botMove(s, seat, 2) : await think(m.type, s, 2); } catch (e) { mv = null; }
+    try { mv = g.botMove ? g.botMove(s, seat, 2) : await think(m.type, s, 2); } catch (e) { mv = null; }
     if (!mv || !g.legal(s, mv, seat)) { const all = g.legalMoves(s); mv = all.length ? all[Math.floor(Math.random() * all.length)] : null; }
     if (mv && m.type === 'chess') mv = Object.assign({}, mv, { at: O.now() });
     if (!mv || match !== m || turnKey(m.state) !== key) { m.autoBusy = false; return; }
@@ -698,7 +700,7 @@
     // (a jump right after the other player moves made taps land on the wrong square).
     box.hidden = false;
     if (hi.mine || !slowHere(m, hi.slow)) {
-      const note = hi.mine ? 'Your move' : `Waiting for ${esc(n[hi.slow] || 'them')}…`;
+      const note = hi.mine ? (m.game.note && m.game.note(m.state) ? 'Anyone can deal the next round' : 'Your move') : `Waiting for ${esc(n[hi.slow] || 'them')}…`;
       if (box.dataset.note !== note) { box.className = 'p-hurry idle'; box.innerHTML = `<p>${note}</p>`; box.dataset.note = note; }
       return;
     }
@@ -736,26 +738,26 @@
     return '';
   }
 
-  // ------------------------------------------------- crazy eights: bots
+  // ------------------------------------ crazy eights and lucky seven: bots
   // Bots take their turns with a short pause (quicker when they keep drawing).
   // The game is saved after every card so it can be picked up later.
   function startCards(cfg) {
-    const E = GAMES.eights;
-    buildMatch('eights', { cardBots: true, seat: 0, from: 'menu', cardCfg: cfg });
-    match.state = E.create({ seed: Math.random().toString(36).slice(2), players: cfg.players, rules: cfg.rules, first: Math.floor(Math.random() * cfg.players.length) });
+    const type = cfg.type || 'eights';
+    buildMatch(type, { cardBots: true, seat: 0, from: 'menu', cardCfg: cfg });
+    match.state = GAMES[type].create({ seed: Math.random().toString(36).slice(2), players: cfg.players, rules: cfg.rules, goal: cfg.goal, first: Math.floor(Math.random() * cfg.players.length) });
     saveCards();
     renderMatch();
     runCardBots();
   }
-  function resumeCards() {
-    const saved = BL.store.get('eightsBot', null);
+  function resumeCards(type = 'eights') {
+    const saved = BL.store.get(type + 'Bot', null);
     if (!saved || !saved.state) return;
-    buildMatch('eights', { cardBots: true, seat: 0, from: 'menu', cardCfg: saved.cfg || {} });
+    buildMatch(type, { cardBots: true, seat: 0, from: 'menu', cardCfg: saved.cfg || {} });
     match.state = saved.state;
     renderMatch();
     runCardBots();
   }
-  function saveCards() { if (match && match.cardBots) BL.store.set('eightsBot', { cfg: match.cardCfg, state: match.state, at: Date.now() }); }
+  function saveCards() { if (match && match.cardBots) BL.store.set(match.type + 'Bot', { cfg: match.cardCfg, state: match.state, at: Date.now() }); }
   function cardApply(move, p) {
     const m = match;
     if (!m) return 'No game open.';
@@ -776,6 +778,7 @@
     if (g.over(s)) return;
     const p = s.turn, pl = s.players && s.players[p];
     if (!pl || !pl.bot) return;
+    if (g.shared && onMove(g, s, m.seat)) return;         // between rounds, wait for the player to deal
     const last = s.log[s.log.length - 1];
     const again = last && last.p === p && last.draw && !last.penalty;
     m.botT = setTimeout(() => {
@@ -783,7 +786,7 @@
       let mv = g.botMove(s, p, pl.bot);
       if (!g.legal(s, mv, p)) mv = g.legalMoves(s)[0];
       if (mv) cardApply(mv, p);
-    }, again ? 550 : 950 + Math.random() * 700);
+    }, again ? 550 : g.shared && s.hands[m.seat].st !== 'in' ? 700 : 950 + Math.random() * 700);   // quicker once you’re out of the round
   }
 
   function openGameSheet(id) {
@@ -822,13 +825,14 @@
     const seed = O.code(10);
     if (!opts && swapFrom) {
       const prev = parse(swapFrom.state) || {};
-      opts = { mode: swapFrom.mode, tc: swapFrom.tcSpec || null, len: prev.len, hard: prev.hard, variant: prev.variant, settings: prev.settings, size: prev.size, rules: prev.rules };
+      opts = { mode: swapFrom.mode, tc: swapFrom.tcSpec || null, len: prev.len, hard: prev.hard, variant: prev.variant, settings: prev.settings, size: prev.size, rules: prev.rules, goal: prev.goal };
     }
     opts = opts || {};
     const extraOpts = type === 'words' ? { len: opts.len, hard: opts.hard, mode: opts.mode || 'duel', word: opts.word, hint: opts.hint, by: opts.by, guesser: opts.mode === 'custom' ? 1 : null }
       : type === 'fuse' ? Object.assign({}, opts.settings || {}, { variant: opts.variant, players: [{ name: 'Player 1' }, { name: 'Player 2' }] })
       : type === 'four' ? { size: opts.size }
       : type === 'eights' ? { rules: opts.rules || false }
+      : type === 'lucky' ? { goal: opts.goal }
       : type === 'checkers' ? { rules: opts.rules } : {};
     const state = g.create(Object.assign({ seed, first: 0, clock: opts.mode === 'live' && opts.tc ? opts.tc : null }, extraOpts));
     const me = O.me();
@@ -853,6 +857,7 @@
     if (!match) return ['', ''];
     if (match.type === 'fuse' && (match.room || match.fuseBots)) return match.state ? match.state.players.map(p => p.name) : [];
     if (match.type === 'eights' && (match.cardBots || match.room) && match.state && match.state.players) return match.state.players.map(p => p.name);
+    if (match.type === 'lucky' && !match.gid && match.state) return match.state.players.map(p => p.name);
     if (match.room) return match.roomNames || ['Player 1', 'Player 2'];
     if (match.solo) return [myName(), ''];
     if (match.local) return partner ? [myName(), partnerName()] : (match.type === 'chess' ? ['White', 'Black'] : ['Player 1', 'Player 2']);
@@ -1047,13 +1052,15 @@
       $('#p-players').innerHTML = '';
       return;
     }
+    // Between rounds it's nobody's turn in particular.
+    const note = g.note && g.note(s);
     let sub = '';
     if (match.solo) sub = match.soloCfg && match.soloCfg.kind === 'daily' ? 'Daily word' : match.soloCfg && match.soloCfg.kind === 'link' ? `${s.by || 'A friend'}’s word` : 'Practice';
     else if (match.bot) sub = g.over(s) ? 'Game over' : match.thinking ? 'The bot is thinking…' : onMove(g, s, match.seat) ? 'Your move' : 'Bot’s move';
-    else if (match.cardBots) { const b = s.players.length - 1; sub = `${b} bot${b === 1 ? '' : 's'} · ${g.over(s) ? 'Game over' : g.turn(s) === match.seat ? 'Your turn' : `${n[g.turn(s)]}’s turn`}`; }
-    else if (match.local) sub = g.over(s) ? 'On this phone' : `On this phone · ${n[g.turn(s)]}’s turn`;
+    else if (match.cardBots) { const b = s.players.length - 1; sub = `${b} bot${b === 1 ? '' : 's'} · ${note || (g.over(s) ? 'Game over' : g.turn(s) === match.seat ? 'Your turn' : `${n[g.turn(s)]}’s turn`)}`; }
+    else if (match.local) sub = g.over(s) ? 'On this phone' : `On this phone · ${note || `${n[g.turn(s)]}’s turn`}`;
     else if (match.room && g.kind === 'race') sub = `Room ${match.room}${rec && rec.screen ? ' · on the TV' : ''} · first to solve wins`;
-    else if (match.room) sub = `Room ${match.room}${rec && rec.screen ? ' · on the TV' : ''} · ${g.over(s) ? 'Game over' : onMove(g, s, match.seat) ? 'Your turn' : `${n[g.turn(s)]}’s turn`}`;
+    else if (match.room) sub = `Room ${match.room}${rec && rec.screen ? ' · on the TV' : ''} · ${note || (g.over(s) ? 'Game over' : onMove(g, s, match.seat) ? 'Your turn' : `${n[g.turn(s)]}’s turn`)}`;
     else {
       const p = partnerOnline();
       const withMe = p && p.game === match.gid;
@@ -1062,14 +1069,14 @@
       else if (match.type === 'words' && s.mode === 'live') sub = rec && rec.startAt ? 'Live race' : 'Live race. Start when you’re both here';
       else if (g.kind === 'race') sub = g.done(match.mine) ? `Waiting for ${partnerName()}` : 'Same word for both of you';
       else if (match.type === 'fuse' && !s.started) sub = 'Live game. Start when you’re both here';
-      else sub = (rec && rec.mode === 'live' ? `Live ${rec.tc || ''} · ` : rec && rec.mode === 'turns' ? 'Take turns · ' : '') + (onMove(g, s, match.seat) ? 'Your turn' : `${partnerName()}’s turn`);
+      else sub = (rec && rec.mode === 'live' ? `Live ${rec.tc || ''} · ` : rec && rec.mode === 'turns' ? 'Take turns · ' : '') + (note || (onMove(g, s, match.seat) ? 'Your turn' : `${partnerName()}’s turn`));
       if (withMe) sub += ` · ${partnerName()} is here`;
     }
     $('#p-sub').textContent = sub;
     $('#p-sub').classList.toggle('live', !match.local && !match.solo && !!(partnerOnline() && partnerOnline().game === match.gid));
 
     const seats = [0, 1];
-    if (match.solo || match.room || ['chess', 'fuse', 'four', 'eights', 'checkers', 'drop'].includes(match.type) || (match.type === 'words' && s.mode === 'custom')) { $('#p-players').innerHTML = ''; return; }
+    if (match.solo || match.room || ['chess', 'fuse', 'four', 'eights', 'checkers', 'drop', 'lucky'].includes(match.type) || (match.type === 'words' && s.mode === 'custom')) { $('#p-players').innerHTML = ''; return; }
     const label = i => {
       if (match.type === 'chess') return i === 0 ? 'White' : 'Black';
       if (match.type === 'eights') return `${s.hands[i].length} card${s.hands[i].length === 1 ? '' : 's'}`;
@@ -1088,7 +1095,7 @@
     let snap;
     if (g.kind === 'turns') {
       const over = g.over(s) || (match.rec && match.rec.status === 'over');
-      const viewer = match.local ? (match.type === 'eights' || match.type === 'fuse' || g.secret ? g.turn(s) : 0) : match.seat;
+      const viewer = match.local ? (match.type === 'eights' || match.type === 'fuse' || g.secret || g.shared ? g.turn(s) : 0) : match.seat;
       const can = match.local || (g.canAct ? g.canAct(s, match.seat) : g.turn(s) === match.seat);
       snap = { state: s, viewer, canAct: !over && can, draft: match.draft };
     } else {
@@ -1105,7 +1112,7 @@
     const m = match, g = m.game, box = $('#p-result');
     if (resultHeld()) { box.hidden = true; return; }
     if (m.type === 'fuse' && window.BLMenus.fuse && window.BLMenus.fuse.renderResult(box, m)) return;
-    if (m.cardBots && window.BLMenus.eights && window.BLMenus.eights.renderResult(box, m, menuApi)) return;
+    if (m.cardBots && window.BLMenus[m.type] && window.BLMenus[m.type].renderResult(box, m, menuApi)) return;
     if (m.quizSolo && window.BLMenus[m.type] && window.BLMenus[m.type].renderResult(box, m, menuApi)) return;
     if (m.room && g.kind === 'race') {
       const r = m.rec || {}, n = names();
@@ -1194,7 +1201,7 @@
       if (m.bot) startBot({ type: m.type, level: m.bot.level, seat: m.type === 'four' || m.type === 'checkers' ? 1 - m.seat : m.seat, opts: m.botOpts });
       else if (m.local || m.solo) {
         if (LOCAL_SAVE.includes(m.type)) BL.store.set(m.type + 'Local', null);
-        openLocal(m.type, m.from, m.type === 'four' ? { size: m.state.size, first: 1 - (m.state.first || 0) } : m.type === 'eights' ? { rules: m.state.rules || false } : m.type === 'checkers' ? { rules: m.state.rules, first: 1 - (m.state.first || 0) } : undefined);
+        openLocal(m.type, m.from, m.type === 'four' ? { size: m.state.size, first: 1 - (m.state.first || 0) } : m.type === 'eights' ? { rules: m.state.rules || false } : m.type === 'checkers' ? { rules: m.state.rules, first: 1 - (m.state.first || 0) } : m.type === 'lucky' ? { players: m.state.players, goal: m.state.goal, first: m.state.winner } : undefined);
       }
       else startOnline(m.type, Object.assign({ gid: m.gid }, m.rec));
     });
@@ -1268,7 +1275,7 @@
           if (m.quizSolo) { startQuiz(m.type, m.quizCfg); return; }
           if (m.bot) { startBot({ type: m.type, level: m.bot.level, seat: m.seat, opts: m.botOpts }); return; }
           if (LOCAL_SAVE.includes(m.type)) BL.store.set(m.type + 'Local', null);
-          openLocal(m.type, m.from, m.type === 'four' ? { size: m.state.size } : m.type === 'eights' || m.type === 'checkers' ? { rules: m.state.rules || false } : undefined);
+          openLocal(m.type, m.from, m.type === 'four' ? { size: m.state.size } : m.type === 'eights' || m.type === 'checkers' ? { rules: m.state.rules || false } : m.type === 'lucky' ? { players: m.state.players, goal: m.state.goal } : undefined);
         });
         on(b, '[data-a=leaveroom]', () => { BL.closeSheet(); const c = m.room; leave(); O.leaveRoom(c, false, false).catch(() => {}); });
         on(b, '[data-a=remove]', () => {
