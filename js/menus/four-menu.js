@@ -22,12 +22,11 @@
 
   // Rooms: two phones, or two phones and a TV. Who goes first alternates each game.
   R().register('four', {
-    title: 'Four in a Row', maxPlayers: 2,
+    title: 'Four in a Row', maxPlayers: 8, queue: true,
     minPlayers: () => 2,
     describe: st => { const z = F.SIZES[st.size] || F.SIZES.classic; return `${z.name} board, ${z.sub}`; },
     start(r, entries) {
-      const order = (r.played || 0) % 2 ? entries.slice().reverse() : entries;
-      r.seats = order.map(([uid]) => uid);
+      r.seats = R().pair(r, entries, true);
       r.state = JSON.stringify(F.create({ size: (r.settings || {}).size, first: 0 }));
     },
   });
@@ -145,7 +144,7 @@
 
         <section class="panel">
           <h2>Play anyone with a code</h2>
-          <p class="pick-note">For friends you haven’t linked with. Make a room and send them the code, or join theirs.</p>
+          <p class="pick-note">Up to 8 people, two at a time: the winner stays on and the loser goes to the back of the line. Rooms show up in Open rooms on the main screen, or send the code.</p>
           <div class="actions row"><button type="button" class="btn" id="fm4-create">Make a room</button><button type="button" class="btn" id="fm4-join">Join a room</button></div>
         </section>
 

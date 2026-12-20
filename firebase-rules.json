@@ -18,6 +18,13 @@
         ".write": "auth != null"
       }
     },
+    "lobby": {
+      ".read": "auth != null",
+      "$code": {
+        ".write": "auth != null",
+        ".validate": "!newData.exists() || (newData.child('game').isString() && newData.child('at').isNumber())"
+      }
+    },
     "pairs": {
       "$pid": {
         ".read": "auth != null && data.child('members').child(auth.uid).exists()",

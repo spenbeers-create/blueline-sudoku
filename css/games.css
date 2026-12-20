@@ -641,6 +641,13 @@ html { overflow: hidden; }
 .room-p { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px 4px 4px; border-radius: 999px; background: var(--surface-2); font-weight: 500; }
 .room-p i { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font: 700 13px/1 var(--font-ui); font-style: normal; background: var(--blue); color: var(--on-blue); }
 .room-p.me { box-shadow: inset 0 0 0 2px var(--blue); }
+.room-public { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; color: var(--ink-2); margin: 4px 0 0; cursor: pointer; }
+.room-public input { width: 20px; height: 20px; margin: 0; flex: none; accent-color: var(--blue); }
+.room-now { padding: 12px 14px; border-radius: 14px; background: var(--surface-2); }
+.room-now small { display: block; color: var(--ink-2); font-size: 12.5px; }
+.room-now b { font-size: 18px; }
+.room-turn { margin: 10px 0 4px; }
+.open-empty { margin: 0; padding: 4px 2px; }
 .tv-tile { border: 1.5px solid var(--blue); }
 
 /* ================================================================== TV mode
@@ -764,7 +771,7 @@ html { overflow: hidden; }
 .tvf-table b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tvf-place { color: var(--ink-2); font-weight: 600; }
 .tvf-best { color: var(--ink-2); text-transform: uppercase; font-size: 0.85em; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tvf-longest { margin: 0; color: var(--ink-2); font-size: 1.1em; }
+.tvf-longest, .tvf-next { margin: 0; color: var(--ink-2); font-size: 1.1em; }
 .tvf-longest b { color: var(--ink); }
 .tvf-over-actions { display: flex; gap: 1em; }
 @media (prefers-reduced-motion: reduce) { .tvf-spark, .tvf-boom, .tv-pl, .tvf-over { animation: none !important; } }

@@ -89,7 +89,7 @@
       let code = null;
       const prev = BL.store.get('tvRoom', null);
       if (prev && prev.type === type) { const r = await peek(prev.code); if (r && r.screen === O.me()) code = prev.code; }
-      if (!code) code = await O.createRoom('TV', game.defaults(), true, type, game.maxPlayers || 8);
+      if (!code) code = await O.createRoom('TV', game.defaults(), true, type, game.maxPlayers || 8, window.BLRooms.def(type).queue ? { late: true } : null);
       if (tv !== me) { O.leaveRoom(code, true, true).catch(() => {}); return; }
       tv.code = code;
       BL.store.set('tvRoom', { type, code });
@@ -109,6 +109,7 @@
   function onRoom(r) {
     if (!tv) return;
     tv.room = r;
+    window.BLRooms.advertise(tv.code, r);
     if (!r) {
       unmount();
       BL.store.set('tvRoom', null);
@@ -220,6 +221,8 @@
   function close() {
     if (!tv) return;
     if (tv.stop) tv.stop();
+    // Off the Open rooms list while nobody is watching the screen; it comes back if the TV reopens the room.
+    if (tv.code) { window.BLRooms.quiet(tv.code); O.listRoom(tv.code, null).catch(() => {}); }
     unmount();
     if (tv.wake) { try { tv.wake.release(); } catch (e) { /* ignore */ } }
     tv = null;

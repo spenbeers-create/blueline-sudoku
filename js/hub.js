@@ -12,12 +12,12 @@
     { id: 'sudoku', name: 'Sudoku', cat: 'Puzzles', blurb: 'Six levels, big grids, Killer and Diagonal.', players: 'Solo, race · TV mode' },
     { id: 'fuse', cat: 'Words', players: 'Up to 8 · TV mode' },
     { id: 'words', cat: 'Words', players: 'Up to 8 · TV mode' },
-    { id: 'four', cat: 'Board', players: '2 players · TV mode' },
-    { id: 'chess', cat: 'Board', players: '2 players · TV mode' },
-    { id: 'checkers', cat: 'Board', players: '2 players · TV mode' },
+    { id: 'four', cat: 'Board', players: 'Up to 8, winner stays on · TV mode' },
+    { id: 'chess', cat: 'Board', players: 'Up to 8, winner stays on · TV mode' },
+    { id: 'checkers', cat: 'Board', players: 'Up to 8, winner stays on · TV mode' },
     { id: 'eights', cat: 'Cards', players: 'Up to 6 · TV mode' },
     { id: 'lucky', cat: 'Cards', players: 'Up to 8 · TV mode' },
-    { id: 'drop', cat: 'Bluffing', players: '2 players · TV mode' },
+    { id: 'drop', cat: 'Bluffing', players: 'Up to 8, winner stays on · TV mode' },
     { id: 'moreless', cat: 'Quiz', players: 'Up to 8 · TV mode' },
     { id: 'measure', cat: 'Quiz', players: 'Up to 8 · TV mode' },
   ].map(c => Object.assign({ name: GAMES[c.id] && GAMES[c.id].name, blurb: GAMES[c.id] && GAMES[c.id].blurb }, c));
@@ -29,6 +29,7 @@
   let net = O.configured() ? 'connecting' : 'no-config';
   let match = null;
   let stopGames = null, stopHere = null, stopInvite = null, seenInvite = '';
+  let openRooms, stopOpen = null;                 // the public Open rooms list (null: can't be read)
   const seen = {};                                // gid -> last 'updated' we toasted about
   let firstLoad = true;
 
@@ -48,6 +49,7 @@
     try {
       await O.ready();
       net = 'ready';
+      if (!stopOpen) stopOpen = O.watchLobby(v => { openRooms = v; renderHub(); });
       const list = await O.partners();
       if (list.length) {
         const keep = (partner && list.find(p => p.pid === partner.pid)) || list[0];
@@ -136,6 +138,23 @@
     return p && p.game !== 'away' ? p : null;
   }
 
+  // Rooms anyone on Blueline can join, newest first. Entries nobody has kept fresh
+  // for 6 minutes are rooms that were left behind.
+  function openRoomsHtml() {
+    if (net !== 'ready' || !openRooms) return '';
+    const now = O.now();
+    const list = Object.entries(openRooms)
+      .filter(([c, x]) => x && x.game && window.BLRooms.def(x.game) && now - (x.at || 0) < 6 * 60000 && (x.n || 0) < (x.max || 8))
+      .sort((a, b) => (b[1].at || 0) - (a[1].at || 0)).slice(0, 10);
+    const arrow = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>';
+    const rows = list.map(([c, x]) => {
+      const who = x.tv ? 'TV room' : `${x.name || 'Someone'}’s room`;
+      const what = x.live ? 'Playing now · join the line' : 'Waiting to start';
+      return `<button type="button" class="turn-row" data-room="${esc(c)}"><span class="gi gi-${esc(x.game)}" aria-hidden="true"></span><span><b>${esc(gameName(x.game))} · ${esc(who)}</b><small>${esc(what)} · ${x.n || 0} of ${x.max || 8} players</small></span>${arrow}</button>`;
+    }).join('');
+    return `<section class="turns open-rooms"><h2>Open rooms</h2>${rows || '<p class="muted small open-empty">No open rooms right now. Make a room in any game and it shows up here for everyone.</p>'}</section>`;
+  }
+
   function renderHub() {
     if ($('#hub').hidden) return;
     $('#hub-today').textContent = new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
@@ -167,8 +186,15 @@
     if (mine.length) lists += `<section class="turns"><h2>Your turn</h2>${mine.map(e => row(e, e[1].kind === 'race' ? raceLabel(e[1]) : `${modeTag(e[1])}Your move against ${partnerName()}`, 'hot')).join('')}</section>`;
     if (theirs.length) lists += `<section class="turns"><h2>Waiting on ${esc(partnerName())}</h2>${theirs.map(e => row(e, e[1].kind === 'race' ? 'You’re done. Waiting for their turn' : `${partnerName()}’s move`)).join('')}</section>`;
     if (done.length) lists += `<section class="turns"><h2>Recent</h2>${done.map(e => row(e, resultText(e[1]))).join('')}</section>`;
+    lists += openRoomsHtml();
     $('#hub-lists').innerHTML = lists;
     $$('#hub-lists [data-gid]').forEach(b => { b.onclick = () => openOnline(b.dataset.gid); });
+    $$('#hub-lists [data-room]').forEach(b => {
+      b.onclick = () => {
+        if (!(BL.settings.name || '').trim()) window.BLRooms.joinPrompt(b.dataset.room, '', menuApi);
+        else window.BLRooms.join(b.dataset.room, menuApi, true);
+      };
+    });
 
     const counts = {};
     for (const [, r] of mine) counts[r.type] = (counts[r.type] || 0) + 1;
@@ -577,12 +603,14 @@
     buildMatch(type, { room: code, seat, from: 'menu' });
     const m = match;
     O.roomHere(code).catch(() => {});
-    m.stopRoom = O.watchRoom(code, r => {
+    const off = O.watchRoom(code, r => {
       if (match !== m) return;
       if (!r) { BL.toast('The room closed.'); leave(); return; }
+      window.BLRooms.advertise(code, r);
       if (r.status === 'lobby') { leave(); window.BLRooms.lobby(code, menuApi); return; }
       const idx = Array.isArray(r.seats) ? r.seats.indexOf(O.me()) : -1;
-      if (idx < 0) { leave(); return; }
+      // Winner stays on: the loser waits in line and comes back when it's their turn.
+      if (idx < 0) { leave(); if (r.late) window.BLRooms.lobby(code, menuApi); return; }
       const st = parse(r.state);
       if (!st) return;
       m.seat = idx;                          // a rematch can swap who goes first
@@ -591,6 +619,7 @@
       if (m.game.kind === 'race') roomRace(m, r, idx);
       renderMatch();
     });
+    m.stopRoom = () => { off(); window.BLRooms.quiet(code); };
   }
   // Word Duel rooms: everyone races on the same word. Your progress is kept locally
   // while a guess is on its way; the rival shown is whoever is doing best.
@@ -1138,11 +1167,20 @@
       if (!g.over(m.state)) { box.hidden = true; return; }
       const n = names(), w = g.winner(m.state), r = m.rec || {};
       const title = w === 'draw' ? 'It’s a draw' : w === m.seat ? 'You win!' : `${n[w]} wins`;
-      const tally = r.score && r.seats ? r.seats.map(uid => `${((r.players || {})[uid] || {}).name || 'Player'} ${r.score[uid] || 0}`).join(', ') : '';
+      const ids = r.late ? Object.keys(r.players || {}).sort((a, b) => ((r.score || {})[b] || 0) - ((r.score || {})[a] || 0)) : r.seats;
+      const tally = r.score && ids ? ids.map(uid => `${((r.players || {})[uid] || {}).name || 'Player'} ${r.score[uid] || 0}`).join(', ') : '';
+      // Winner stays on: say who plays next.
+      const waiting = r.late ? window.BLRooms.line(r) : [];
+      let next = '';
+      if (waiting.length && r.seats) {
+        const nm = uid => ((r.players || {})[uid] || {}).name || 'Player';
+        const stay = w === 'draw' ? (r.seats.includes(r.champ) ? r.champ : r.seats[0]) : r.seats[w];
+        next = ` Next: ${stay === O.me() ? 'you' : nm(stay)} against ${waiting[0] === O.me() ? 'you' : nm(waiting[0])}.`;
+      }
       box.hidden = false;
       box.className = 'p-result';
-      box.innerHTML = `<div><b>${esc(title)}</b><p>${esc(g.summary(m.state, n))}${tally ? ` Score: ${esc(tally)}.` : ''}</p></div>
-        <div class="actions row"><button type="button" class="btn primary" data-a="again">Play again</button><button type="button" class="btn" data-a="menu">Menu</button></div>`;
+      box.innerHTML = `<div><b>${esc(title)}</b><p>${esc(g.summary(m.state, n))}${tally ? ` Score: ${esc(tally)}.` : ''}${esc(next)}</p></div>
+        <div class="actions row"><button type="button" class="btn primary" data-a="again">${waiting.length ? 'Next game' : 'Play again'}</button><button type="button" class="btn" data-a="menu">Menu</button></div>`;
       on(box, '[data-a=again]', () => window.BLRooms.rematch(m.room));
       on(box, '[data-a=menu]', () => { const c = m.room; leave(); window.BLRooms.leave(c, false); });
       return;

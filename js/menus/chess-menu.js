@@ -23,16 +23,15 @@
   const rec = (o) => (o ? `${o.w || 0}–${o.l || 0}${o.d ? '–' + o.d : ''}` : '0–0');
   const colorName = c => ({ w: 'White', b: 'Black', r: 'Random' })[c];
 
-  // Rooms: two phones (and a TV). Colors swap every game.
+  // Rooms: up to 8 phones (and a TV). Two play at a time, the winner stays on, and colors swap every game.
   const C = window.BLGames.chess;
   window.BLRooms.register('chess', {
-    title: 'Chess', maxPlayers: 2,
+    title: 'Chess', maxPlayers: 8, queue: true,
     minPlayers: () => 2,
     describe: st => { const c = CLOCKS.find(x => x.id === st.tc); return c ? `${c.label} ${c.sub.toLowerCase()} clock` : 'No clock'; },
     start(r, entries) {
-      const order = (r.played || 0) % 2 ? entries.slice().reverse() : entries;
       const c = CLOCKS.find(x => x.id === (r.settings || {}).tc);
-      r.seats = order.map(([uid]) => uid);
+      r.seats = window.BLRooms.pair(r, entries, true);
       r.state = JSON.stringify(C.create({ clock: c ? { minutes: c.minutes, increment: c.increment } : null }));
     },
   });
@@ -161,7 +160,7 @@
 
         <section class="panel">
           <h2>Play anyone with a code</h2>
-          <p class="pick-note">For friends you haven’t linked with. Make a room and send the code, or join theirs. Uses the clock you picked above.</p>
+          <p class="pick-note">Up to 8 people, two at a time: the winner stays on and the loser goes to the back of the line. Rooms show up in Open rooms on the main screen, or send the code. Uses the clock you picked above.</p>
           <div class="actions row"><button type="button" class="btn" id="cm-create">Make a room</button><button type="button" class="btn" id="cm-join">Join a room</button></div>
         </section>
 

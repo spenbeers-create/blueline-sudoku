@@ -12,7 +12,7 @@
   TVG.checkers = {
     title: 'Checkers',
     minPlayers: 2,
-    maxPlayers: 2,
+    maxPlayers: 8,
     defaults: () => ({ rules: window.BLMenus.checkers ? Object.assign({}, K().DEFAULT_RULES, (BL.store.get('checkersPrefs', {}) || {}).rules || {}) : K().DEFAULT_RULES }),
     settingsRows(st) {
       const rl = Object.assign({}, K().DEFAULT_RULES, st.rules || {});
@@ -22,7 +22,7 @@
       ];
     },
     setSetting(st, key, v) { const rl = Object.assign({}, K().DEFAULT_RULES, st.rules || {}); rl[key] = v === '1'; return Object.assign({}, st, { rules: rl }); },
-    lobbyNote: () => 'Two players move from their phones. Tap a piece, then where it goes; for a double jump, tap each landing. The first player swaps every game.',
+    lobbyNote: () => 'Two players move from their phones. Tap a piece, then where it goes; for a double jump, tap each landing. The first player swaps every game. Up to 8 can join: the winner stays on and the loser goes to the back of the line.',
     start: code => window.BLRooms.start(code),
     unlock: () => KV().sound('unlock'),
 
@@ -85,8 +85,8 @@
           <h1>${w !== 'draw' ? `<i class="tvf-av" style="--c:${set[w]}">${esc((n[w] || '?')[0].toUpperCase())}</i>` : ''}${esc(w === 'draw' ? 'It’s a draw' : `${n[w]} wins!`)}</h1>
           <p class="tvf-longest">${esc(K().summary(s, n))}</p>
           <p class="tv4-tally"><span style="--c:${set[a]}">${esc(n[a])} <b>${wins(a)}</b></span><span style="--c:${set[b]}"><b>${wins(b)}</b> ${esc(n[b])}</span></p>
-          <p class="tvf-longest">${esc(n[1] || '')} moves first next game.</p>
-          <div class="tvf-over-actions"><button type="button" class="btn primary big" data-a="again">Play again</button><button type="button" class="btn big" data-a="lobby">Change rules</button><button type="button" class="btn big" data-a="exit">Exit TV mode</button></div>`;
+          <p class="tvf-longest">${esc(window.BLRooms.nextUp(room, w) || `${n[1] || ''} moves first next game.`)}</p>
+          <div class="tvf-over-actions"><button type="button" class="btn primary big" data-a="again">${window.BLRooms.nextUp(room, w) ? 'Next game' : 'Play again'}</button><button type="button" class="btn big" data-a="lobby">Change rules</button><button type="button" class="btn big" data-a="exit">Exit TV mode</button></div>`;
         overBox.hidden = false;
         overBox.querySelector('[data-a=again]').onclick = () => ctx.rematch();
         overBox.querySelector('[data-a=lobby]').onclick = () => ctx.playAgain();

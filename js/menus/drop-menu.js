@@ -20,11 +20,11 @@
   const arrow = cls => `<svg${cls ? ` class="${cls}"` : ''} viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>`;
 
   R().register('drop', {
-    title: 'Last Drop', maxPlayers: 2,
+    title: 'Last Drop', maxPlayers: 8, queue: true,
     minPlayers: () => 2,
     describe: () => 'one bottle each',
     start(r, entries) {
-      r.seats = entries.map(([uid]) => uid);
+      r.seats = R().pair(r, entries, false);
       r.state = JSON.stringify(D.create({ seed: O.code(10) }));
     },
   });
@@ -80,7 +80,7 @@
 
         <section class="panel">
           <h2>Play anyone with a code</h2>
-          <p class="pick-note">For friends you haven’t linked with. Make a room and send them the code, or join theirs.</p>
+          <p class="pick-note">Up to 8 people, two at a time: the winner stays on and the loser goes to the back of the line. Rooms show up in Open rooms on the main screen, or send the code.</p>
           <div class="actions row"><button type="button" class="btn" id="ldm-create">Make a room</button><button type="button" class="btn" id="ldm-join">Join a room</button></div>
         </section>
 

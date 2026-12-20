@@ -52,7 +52,11 @@ both in the app, and take-your-turn when you're not.
   Sudoku racer's progress.
 - **Rooms**: every game can also be played with anyone who has the room code, no linking needed.
   Word Duel and Sudoku rooms are races for up to 8. More or Less and Measure Up can send your partner a duel
-  invite that pops up on their phone.
+  invite that pops up on their phone. Chess, Checkers, Four in a Row and Last Drop rooms take up to 8: two play
+  at a time, the winner stays on, the loser goes to the back of the line, and people can join mid-game.
+- **Open rooms**: rooms show up on the main screen for everyone on Blueline, so anyone can join without a
+  code. Untick "Show in Open rooms" in the room to keep it private. A list entry nobody keeps fresh for
+  6 minutes is hidden.
 - **Hurry up**: in Chess, Checkers, Four in a Row, Crazy Eights, Lucky Seven and Last Drop against your partner or in a room, tap
   Hurry up while it's someone else's turn (and they're in the game). They get 30 seconds; then a sensible
   move is made for them and the game moves on. The countdown shows on everyone's phone and on the TV.
@@ -64,7 +68,8 @@ Board and card games also play on one phone (pass and play). Word Duel has solo 
 Online games use a free Firebase project (`js/firebase-config.js`). Each phone signs in anonymously.
 The Realtime Database rules in `firebase-rules.json` let each phone read only its own data, and only
 the two linked players can read or write their shared games. Party rooms and TV mode live under
-`rooms/`, which anyone signed in with the room code can join. Paste those rules into
+`rooms/`, which anyone signed in with the room code can join. The Open rooms list lives under `lobby/`,
+which anyone signed in can read. Paste those rules into
 **Realtime Database → Rules** if the project is ever recreated.
 
 ## Put it online (GitHub Pages)

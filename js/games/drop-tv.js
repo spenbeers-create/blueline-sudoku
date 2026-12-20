@@ -12,11 +12,11 @@
   TVG.drop = {
     title: 'Last Drop',
     minPlayers: 2,
-    maxPlayers: 2,
+    maxPlayers: 8,
     defaults: () => ({ game: 'drop' }),
     settingsRows: () => [],
     setSetting: st => st,
-    lobbyNote: () => 'Two players secretly pour from their phones. The bigger pour gets a point, and whoever still has water when the other runs dry gets one more.',
+    lobbyNote: () => 'Two players secretly pour from their phones. The bigger pour gets a point, and whoever still has water when the other runs dry gets one more. Up to 8 can join: the winner stays on and the loser goes to the back of the line.',
     start: code => window.BLRooms.start(code),
     unlock: () => DV().sound('unlock'),
 
@@ -65,9 +65,9 @@
         overBox.innerHTML = `
           <p class="tv-k">Game ${room.played || 1}</p>
           <h1>${w !== 'draw' ? `<i class="tvf-av" style="--c:var(--p${w})">${esc((n[w] || '?')[0].toUpperCase())}</i>` : ''}${esc(w === 'draw' ? 'It’s a draw' : `${n[w]} wins!`)}</h1>
-          <p class="tvf-longest">${esc(tallyLine(n))}</p>
+          <p class="tvf-longest">${esc(tallyLine(n))}</p>${window.BLRooms.nextUp(room, w) ? `<p class="tvf-next">${esc(window.BLRooms.nextUp(room, w))}</p>` : ''}
           <div class="ld-recap" style="--rows:${D.round(s)}">${DV().recap(s, n, 0, 1)}</div>
-          <div class="tvf-over-actions"><button type="button" class="btn primary big" data-a="again">Play again</button><button type="button" class="btn big" data-a="lobby">Back to the lobby</button><button type="button" class="btn big" data-a="exit">Exit TV mode</button></div>`;
+          <div class="tvf-over-actions"><button type="button" class="btn primary big" data-a="again">${window.BLRooms.nextUp(room, w) ? 'Next game' : 'Play again'}</button><button type="button" class="btn big" data-a="lobby">Back to the lobby</button><button type="button" class="btn big" data-a="exit">Exit TV mode</button></div>`;
         overBox.hidden = false;
         overBox.querySelector('[data-a=again]').onclick = () => ctx.rematch();
         overBox.querySelector('[data-a=lobby]').onclick = () => ctx.playAgain();

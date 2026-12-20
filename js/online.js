@@ -189,11 +189,11 @@
   // ----------------------------------------------------------- party rooms
   // rooms/{code}: anyone signed in who knows the code can join (2 to 8 players).
   // asScreen: a TV or laptop that shows the game but doesn't play in it.
-  async function createRoom(name, settings, asScreen, game, max) {
+  async function createRoom(name, settings, asScreen, game, max, extra) {
     await ready();
     let c = code(5);
     for (let i = 0; i < 5 && (await ref(`rooms/${c}`).get()).exists(); i++) c = code(5);
-    const rec = { host: uid, game: game || 'fuse', max: max || 8, status: 'lobby', created: TS(), updated: TS(), settings };
+    const rec = Object.assign({ host: uid, game: game || 'fuse', max: max || 8, status: 'lobby', created: TS(), updated: TS(), settings }, extra || {});
     if (asScreen) rec.screen = uid;
     else rec.players = { [uid]: { name, at: TS() } };
     await ref(`rooms/${c}`).set(rec);
@@ -205,7 +205,7 @@
     const r = snap.val();
     if (!r) throw Object.assign(new Error('no room'), { code: 'no-room' });
     const mine = r.players && r.players[uid];
-    if (!mine && r.status !== 'lobby') throw Object.assign(new Error('started'), { code: 'started' });
+    if (!mine && r.status !== 'lobby' && !r.late) throw Object.assign(new Error('started'), { code: 'started' });
     if (!mine && Object.keys(r.players || {}).length >= (r.max || 8)) throw Object.assign(new Error('full'), { code: 'full' });
     await ref(`rooms/${c}/players/${uid}`).update({ name, at: TS() });
     return r;
@@ -250,19 +250,34 @@
   }
   async function leaveRoom(c, isHost, lobby) {
     await ready();
-    if (isHost && lobby) { await ref(`rooms/${c}`).remove(); return; }
+    if (isHost && lobby) { await ref(`rooms/${c}`).remove(); ref(`lobby/${c}`).remove().catch(() => {}); return; }
     await ref(`rooms/${c}/here/${uid}`).remove();
     if (!lobby) return;
     await ref(`rooms/${c}/players/${uid}`).remove();
     // Last one out of an empty lobby tidies the room away.
     const r = (await ref(`rooms/${c}`).get()).val();
-    if (r && !r.screen && !Object.keys(r.players || {}).length) await ref(`rooms/${c}`).remove();
+    if (r && !r.screen && !Object.keys(r.players || {}).length) { await ref(`rooms/${c}`).remove(); ref(`lobby/${c}`).remove().catch(() => {}); }
+  }
+  // lobby/{code}: the public list of open rooms. info null takes a room off the list.
+  async function listRoom(c, info) {
+    await ready();
+    if (info) await ref(`lobby/${c}`).set(Object.assign({ at: TS() }, info));
+    else await ref(`lobby/${c}`).remove();
+  }
+  // fn(null) when the list can't be read (the database rule isn't there yet).
+  function watchLobby(fn) {
+    const r = ref('lobby');
+    const cb = s => fn(s.val() || {});
+    r.on('value', cb, () => fn(null));
+    const off = () => r.off('value', cb);
+    listeners.push(off);
+    return off;
   }
 
   window.Online = {
     configured, ready, partners, invite, accept, setName, unlink,
     here, watchHere, createGame, watchGames, watchGame, update, setProgress, patch, removeGame, draft, hurry, roomHurry, roomInvite, watchRoomInvite,
-    createRoom, joinRoom, watchRoom, getRoom, updateRoom, roomMove, roomProg, patchRoom, roomDraft, roomHere, leaveRoom,
+    createRoom, joinRoom, watchRoom, getRoom, updateRoom, roomMove, roomProg, patchRoom, roomDraft, roomHere, leaveRoom, listRoom, watchLobby,
     me: () => uid, now, code,
   };
 })();

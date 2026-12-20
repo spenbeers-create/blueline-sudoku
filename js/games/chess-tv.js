@@ -21,11 +21,11 @@
   TVG.chess = {
     title: 'Chess',
     minPlayers: 2,
-    maxPlayers: 2,
+    maxPlayers: 8,
     defaults: () => { const p = Object.assign({ tc: '10+0' }, BL.store.get('chessPrefs', {})); return { tc: p.tc }; },
     settingsRows: st => [{ key: 'tc', label: 'Clock', value: st.tc || '', options: [['', 'None']].concat(CLOCKS().map(c => [c.id, c.id === '3+2' || c.id === '15+10' ? c.id : c.label])) }],
     setSetting: (st, key, v) => Object.assign({}, st, { [key]: v }),
-    lobbyNote: () => 'Two players move from their phones. The first to join plays white, and colors swap every game.',
+    lobbyNote: () => 'Two players move from their phones. The first to join plays white, and colors swap every game. Up to 8 can join: the winner stays on and the loser goes to the back of the line.',
     start: code => window.BLRooms.start(code),
     unlock: () => CV().sound('unlock'),
 
@@ -119,8 +119,8 @@
           <h1>${w !== 'draw' ? `<i class="tvf-av ${w === 0 ? 'w' : 'b'}">${esc((n[w] || '?')[0].toUpperCase())}</i>` : ''}${esc(title)}</h1>
           <p class="tvf-longest">${esc(C().summary(s, n))}</p>
           <p class="tv4-tally"><span class="tvc-w">${esc(n[0])} <b>${wins(0)}</b></span><span class="tvc-b"><b>${wins(1)}</b> ${esc(n[1])}</span></p>
-          <p class="tvf-longest">${esc(n[1])} plays white next.</p>
-          <div class="tvf-over-actions"><button type="button" class="btn primary big" data-a="again">Play again</button><button type="button" class="btn big" data-a="lobby">Change clock</button><button type="button" class="btn big" data-a="exit">Exit TV mode</button></div>`;
+          <p class="tvf-longest">${esc(window.BLRooms.nextUp(room, w) || `${n[1]} plays white next.`)}</p>
+          <div class="tvf-over-actions"><button type="button" class="btn primary big" data-a="again">${window.BLRooms.nextUp(room, w) ? 'Next game' : 'Play again'}</button><button type="button" class="btn big" data-a="lobby">Change clock</button><button type="button" class="btn big" data-a="exit">Exit TV mode</button></div>`;
         overBox.hidden = false;
         overBox.querySelector('[data-a=again]').onclick = () => ctx.rematch();
         overBox.querySelector('[data-a=lobby]').onclick = () => ctx.playAgain();

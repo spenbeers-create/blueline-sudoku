@@ -23,14 +23,13 @@
     return `<div class="seg" role="radiogroup" id="${id}">${opts.map(([v, t]) => `<button type="button" role="radio" data-v="${v}" aria-checked="${String(v) === String(val)}">${t}</button>`).join('')}</div>`;
   }
 
-  // Rooms: two phones (and a TV). Who moves first swaps every game.
+  // Rooms: up to 8 phones (and a TV). Two play at a time, the winner stays on, and who moves first swaps every game.
   R().register('checkers', {
-    title: 'Checkers', maxPlayers: 2,
+    title: 'Checkers', maxPlayers: 8, queue: true,
     minPlayers: () => 2,
     describe: st => rulesText(Object.assign({}, K.DEFAULT_RULES, st.rules || {})),
     start(r, entries) {
-      const order = (r.played || 0) % 2 ? entries.slice().reverse() : entries;
-      r.seats = order.map(([uid]) => uid);
+      r.seats = R().pair(r, entries, true);
       r.state = JSON.stringify(K.create({ rules: (r.settings || {}).rules }));
     },
   });
@@ -153,7 +152,7 @@
 
         <section class="panel">
           <h2>Play anyone with a code</h2>
-          <p class="pick-note">For friends you haven’t linked with. Make a room and send the code, or join theirs.</p>
+          <p class="pick-note">Up to 8 people, two at a time: the winner stays on and the loser goes to the back of the line. Rooms show up in Open rooms on the main screen, or send the code.</p>
           <div class="actions row"><button type="button" class="btn" id="km-create">Make a room</button><button type="button" class="btn" id="km-join">Join a room</button></div>
         </section>
 
