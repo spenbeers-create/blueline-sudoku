@@ -64,6 +64,7 @@
       return `Round ${s.round} of ${s.rounds}`;
     },
     extra: {
+      ranking: s => s.players.map((p, i) => ({ seat: i, note: `${p.score} points`, v: p.score })).sort((a, b) => b.v - a.v).map(({ seat, note }) => ({ seat, note })),
       CLOSEST, points, pickPairs,
       finishNow(s) {
         if (s.players.length === 1) return 'done';

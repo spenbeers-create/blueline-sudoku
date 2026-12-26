@@ -77,7 +77,11 @@
       if (s.winner != null) return `${names[s.winner] || s.players[s.winner].name} lasted the longest with ${s.players[s.winner].right} right.`;
       return `Round ${s.round}`;
     },
-    extra: { CATS, pickChain, current: s => ({ a: s.items[s.idx - 1], b: s.items[s.idx] }) },
+    extra: {
+      // Whoever's still in first, then by right answers.
+      ranking: s => s.players.map((p, i) => ({ seat: i, note: `${p.right} right`, v: (p.out ? 0 : 1e6) + p.right })).sort((a, b) => b.v - a.v).map(({ seat, note }) => ({ seat, note })),
+      CATS, pickChain, current: s => ({ a: s.items[s.idx - 1], b: s.items[s.idx] }),
+    },
   });
 
   GAMES.moreless = Object.assign(GAMES.moreless || {}, logic);

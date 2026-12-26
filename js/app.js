@@ -1,4 +1,5 @@
-/* Blueline Sudoku: screens, game rules, input, hints, stats, daily puzzle and live races. */
+/* The app shell (storage, sheets, toasts, screens, settings, install) and Sudoku: the
+   board, input, hints, stats, the daily puzzle, and the board's side of a race. */
 (() => {
   'use strict';
   const E = window.SudokuEngine;
@@ -17,19 +18,22 @@
   };
   const STRIKES = 3;
   const DAILY_LEVEL = ['extreme', 'easy', 'medium', 'hard', 'hard', 'expert', 'expert']; // Sunday first
-  const VERSION = '2.2.0';
+  const VERSION = '3.0.0';
 
   // ------------------------------------------------------------- storage
   const store = {
     get(k, d) { try { const v = localStorage.getItem('bl:' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem('bl:' + k, JSON.stringify(v)); } catch (e) { /* storage full or blocked */ } },
+    del(k) { try { localStorage.removeItem('bl:' + k); } catch (e) { /* blocked */ } },
   };
 
-  const DEFAULTS = { v: 2, theme: 'system', inputMode: 'cell', lanes: false, laneBoxes: false, sameNumbers: true, peers: true, autoClear: true, strikes: true, timer: true, haptics: true, name: '' };
+  const DEFAULTS = { v: 2, theme: 'system', inputMode: 'cell', lanes: false, laneBoxes: false, sameNumbers: true, peers: true, autoClear: true, strikes: true, timer: true, haptics: true, sound: true, name: '', piece: null };
   const storedSettings = store.get('settings', {});
   const settings = Object.assign({}, DEFAULTS, storedSettings);
   // v2 switched to classic selection highlighting; the blue lines became an opt-in extra.
   if ((storedSettings.v || 1) < 2) { settings.lanes = false; settings.v = 2; store.set('settings', settings); }
+  // Everyone starts with a random piece, so a room full of new people isn't all one color.
+  if (settings.piece == null) { settings.piece = Math.floor(Math.random() * 8); store.set('settings', settings); }
   const pick = Object.assign({ variant: 'classic', size: 9, difficulty: 'medium' }, store.get('pick', {}));
   const stats = store.get('stats', {});
   const daily = Object.assign({ done: {}, streak: 0, best: 0, last: '' }, store.get('daily', {}));
@@ -56,12 +60,20 @@
   function applyTheme() {
     const root = document.documentElement;
     if (settings.theme === 'system') delete root.dataset.theme; else root.dataset.theme = settings.theme;
-    requestAnimationFrame(() => {
-      const bg = getComputedStyle(root).getPropertyValue('--bg').trim();
-      $('#meta-theme').setAttribute('content', bg || '#EDF1F7');
-    });
+    paintTop();
   }
   try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme); } catch (e) { /* old browser */ }
+
+  // A phone's keyboard slides over the page. While it's up, the game (and any open sheet)
+  // squeezes into the part you can still see.
+  const vv = window.visualViewport;
+  function keyboard() {
+    const root = document.documentElement, up = vv.scale < 1.05 && root.clientHeight - vv.height > 110;
+    root.style.setProperty('--vvh', `${Math.round(vv.height)}px`);
+    root.style.setProperty('--vvt', `${Math.round(vv.offsetTop)}px`);
+    root.classList.toggle('kb', up);
+  }
+  if (vv) { vv.addEventListener('resize', keyboard); vv.addEventListener('scroll', keyboard); }
 
   let toastTimer = 0;
   function toast(msg, action) {
@@ -88,8 +100,10 @@
   }
 
   // -------------------------------------------------------------- sheets
+  // One sheet at a time slides up from the bottom. locked: only its own buttons close it.
   let sheetOnClose = null, sheetLocked = false;
-  function openSheet(html, { locked = false, onClose = null, onMount = null } = {}) {
+  function openSheet(html, { locked = false, onClose = null, onMount = null, cls = '' } = {}) {
+    $('#sheet').className = `sheet ${cls}`;
     $('#sheet-body').innerHTML = html;
     $('#sheet').hidden = false;
     $('#scrim').hidden = false;
@@ -156,8 +170,14 @@
   function save() {
     clearTimeout(saveTimer);
     if (!G) return;
-    const copy = Object.assign({}, G, { race: null, elapsed: elapsed(), undo: G.undo.slice(G.puzzle.size > 9 ? -30 : -80), redo: [] });
-    if (copy.status === 'countdown') copy.status = 'playing';
+    // A race is kept apart from the puzzle you were solving, so it carries on if the app
+    // reloads in the middle: same grid, same mistakes, same clock.
+    if (G.race) {
+      const r = G.race;
+      if (r.startAt) store.set('raceGame', { id: r.room.id, vals: G.vals, notes: G.notes, mistakes: G.mistakes, status: G.status, finalTime: G.finalTime || 0, startAt: r.startAt, endAt: r.endAt, me: r.me, myTime: r.myTime, result: r.result });
+      return;
+    }
+    const copy = Object.assign({}, G, { elapsed: elapsed(), undo: G.undo.slice(G.puzzle.size > 9 ? -30 : -80), redo: [] });
     store.set('game', copy);
   }
   const saveSoon = () => { clearTimeout(saveTimer); saveTimer = setTimeout(save, 400); };
@@ -197,46 +217,49 @@
   }
 
   // ------------------------------------------------------------- screens
-  // Screens: hub (all games), home (Sudoku menu), game (Sudoku board), play (two-player games).
-  const SCREENS = ['hub', 'home', 'game', 'play', 'menu', 'tv'];
+  // hub: every game. menu: one game's page. room: waiting for a game to start.
+  // play: a game. game: the Sudoku board. tv: the big screen.
+  const SCREENS = ['hub', 'menu', 'room', 'play', 'game', 'tv'];
+  const backs = {};              // what the back button does on each screen
+  let screen = 'hub', ignorePop = false;
+  const deep = () => !!(history.state && history.state.s === 'in');
+  const stay = () => { try { history.pushState({ s: 'in' }, ''); } catch (e) { /* ignore */ } };
+  // Everything above the main screen shares one history entry, so the phone's back
+  // button always runs our own back action instead of closing the app.
   function show(which) {
+    screen = which;
     for (const id of SCREENS) { const el = $('#' + id); if (el) el.hidden = id !== which; }
-    if (which === 'home') renderHome();
-    if (which === 'game') {
-      if (!history.state || history.state.s !== 'game') { try { history.pushState({ s: 'game' }, ''); } catch (e) { /* ignore */ } }
-      layoutBoard();
-    }
-    if ((which === 'home' || which === 'play' || which === 'menu') && (!history.state || !history.state.s)) { try { history.pushState({ s: 'sub' }, ''); } catch (e) { /* ignore */ } }
+    if (which === 'game') layoutBoard();
+    if (which !== 'hub' && !deep()) stay();
+    if (which === 'hub' && deep()) { ignorePop = true; history.back(); }
+    paintTop();
     document.dispatchEvent(new CustomEvent('bl:show', { detail: which }));
   }
-  function toHub() {
-    if (history.state && history.state.s === 'sub') { ignorePop = true; history.back(); }
-    show('hub');
+  const onBack = (which, fn) => { backs[which] = fn; };
+  window.addEventListener('popstate', () => {
+    if (ignorePop) ignorePop = false;
+    else if (sheetOpen()) { if (!sheetLocked) closeSheet('dismiss'); }
+    else if (screen !== 'hub' && backs[screen]) backs[screen]();
+    if (screen !== 'hub' && !deep()) stay();
+  });
+  // The phone's status bar takes the color of whatever is at the top of the screen.
+  function paintTop() {
+    requestAnimationFrame(() => {
+      const el = $('#' + screen);
+      const c = el && getComputedStyle(el).getPropertyValue('--top').trim();
+      if (c) $('#meta-theme').setAttribute('content', c);
+    });
   }
 
-  let ignorePop = false;
-  function goHome(fromPop) {
-    if (G && G.race) { confirmLeaveRace(); return; }
+  const openPage = () => window.BLHub.openMenu('sudoku');
+  function goHome() {
+    if (window.BLRooms.current()) { window.BLRooms.askLeave(); return; }
     closeHint();
     stopClock();
     save();
-    if (!fromPop && history.state && history.state.s === 'game') { ignorePop = true; history.back(); }
-    show('home');
+    openPage();
   }
-
-  // The phone's back button leaves the game for the menu instead of closing the app.
-  window.addEventListener('popstate', () => {
-    if (ignorePop) { ignorePop = false; return; }
-    if (sheetOpen() && !sheetLocked) { closeSheet('dismiss'); if (!$('#game').hidden) history.pushState({ s: 'game' }, ''); return; }
-    if (!$('#game').hidden) {
-      if ((G && G.race) || sheetOpen()) { history.pushState({ s: 'game' }, ''); if (G && G.race && !sheetOpen()) confirmLeaveRace(); return; }
-      goHome(true);
-      return;
-    }
-    if (!$('#play').hidden) { document.dispatchEvent(new Event('bl:back')); return; }
-    if (!$('#tv').hidden) { document.dispatchEvent(new Event('bl:tvback')); return; }
-    if (!$('#home').hidden || !$('#menu').hidden) show('hub');
-  });
+  onBack('game', goHome);
 
   // ---------------------------------------------------------------- board
   function startGame(puzzle, extra = {}) {
@@ -499,7 +522,7 @@
     pushUndo(before);
     active = d;
     if (correct && laneDigit === d && digitDone(d)) laneDigit = 0; // all placed: nothing left to guide
-    if (correct) { fx(c, 'pop'); celebrate(c); buzz(8); } else addMistake(c);
+    if (correct) { fx(c, 'pop'); if (!celebrate(c)) window.BLUI.sfx('place'); buzz(8); } else addMistake(c);
     afterChange();
   }
 
@@ -560,19 +583,25 @@
   function addMistake(c) {
     G.mistakes++;
     buzz([40, 50, 40]);
+    window.BLUI.sfx('bad');
     fx(c, 'shake');
     updateHead();
     const limited = G.status === 'playing' && (settings.strikes || G.race);
     if (limited && G.mistakes >= STRIKES) lose();
   }
 
+  // Ripples through any row, column or box this cell finished. Says whether it did.
   function celebrate(c) {
     const sol = G.puzzle.solution;
+    let any = false;
     for (const u of geo.unitsOf[c]) {
       const us = geo.units[u];
       if (!us.every(x => G.vals[x] === sol[x])) continue;
       us.forEach((x, i) => { cells[x].el.style.setProperty('--i', i); fx(x, 'flash'); });
+      any = true;
     }
+    if (any) window.BLUI.sfx('good');
+    return any;
   }
 
   const board = $('#board');
@@ -714,13 +743,15 @@
       <div class="actions">
         <button type="button" class="btn primary big" data-a="resume">Keep going</button>
         ${p.code ? '<button type="button" class="btn" data-a="share">Share this puzzle</button>' : ''}
+        <button type="button" class="btn" data-a="opts">Board options</button>
         <button type="button" class="btn" data-a="restart">Restart this puzzle</button>
         <button type="button" class="btn" data-a="new">New puzzle, same settings</button>
-        <button type="button" class="btn ghost" data-a="menu">Back to menu</button>
+        <button type="button" class="btn ghost" data-a="menu">Leave it for later</button>
       </div>`, {
       onClose: () => { if (wasPlaying && !$('#game').hidden) resumeGame(); },
       onMount: b => {
         on(b, '[data-a=resume]', () => closeSheet());
+        on(b, '[data-a=opts]', () => { sheetOnClose = null; openBoardOptions(() => { if (wasPlaying && !$('#game').hidden) resumeGame(); }); });
         on(b, '[data-a=share]', () => shareText(`Try this Sudoku in Blueline: ${p.code}\n${appUrl()}#play-${p.code}`));
         on(b, '[data-a=restart]', () => { sheetOnClose = null; closeSheet(); restartPuzzle(); });
         on(b, '[data-a=new]', () => { sheetOnClose = null; closeSheet(); newGame({ variant: p.variant, size: p.size, difficulty: p.difficulty }); });
@@ -769,6 +800,8 @@
     if (counted && G.daily) recordDaily(G.daily, time);
     save();
     if (G.race) { raceSolved(time); return; }
+    window.BLUI.sfx('win');
+    window.BLUI.cheer();
     setTimeout(() => showWinSheet(time, rec, counted), 850);
   }
 
@@ -784,6 +817,7 @@
     paint();
     updateHead();
     if (G.race) { raceOut(); return; }
+    window.BLUI.sfx('lose');
     setTimeout(showLoseSheet, 500);
   }
 
@@ -808,7 +842,7 @@
       <div class="actions">
         <button type="button" class="btn primary big" data-a="new">New ${esc(LEVEL_NAMES[p.difficulty])} puzzle</button>
         ${p.code ? '<button type="button" class="btn" data-a="share">Challenge someone to beat your time</button>' : ''}
-        <button type="button" class="btn ghost" data-a="menu">Back to menu</button>
+        <button type="button" class="btn ghost" data-a="menu">Done</button>
       </div>`, {
       onMount: b => {
         on(b, '[data-a=new]', () => newGame({ variant: p.variant, size: p.size, difficulty: p.difficulty }));
@@ -827,14 +861,14 @@
         <button type="button" class="btn primary big" data-a="practice">Keep playing for practice</button>
         <button type="button" class="btn" data-a="retry">Try this puzzle again</button>
         <button type="button" class="btn" data-a="new">New ${esc(LEVEL_NAMES[p.difficulty])} puzzle</button>
-        <button type="button" class="btn ghost" data-a="menu">Back to menu</button>
+        <button type="button" class="btn ghost" data-a="menu">Done</button>
       </div>`, {
       locked: true,
       onMount: b => {
         on(b, '[data-a=practice]', () => { closeSheet(); G.status = 'practice'; updateHead(); startClock(); paint(); save(); });
         on(b, '[data-a=retry]', () => { closeSheet(); restartPuzzle(); });
         on(b, '[data-a=new]', () => newGame({ variant: p.variant, size: p.size, difficulty: p.difficulty }));
-        on(b, '[data-a=menu]', () => { closeSheet(); G = null; store.set('game', null); show('home'); });
+        on(b, '[data-a=menu]', () => { closeSheet(); G = null; store.set('game', null); openPage(); });
       },
     });
   }
@@ -956,112 +990,123 @@
     confirmReplace(() => newGame(opts, { daily: key }));
   }
 
-  // ----------------------------------------------------------------- home
-  function segSet(root, val) {
-    $$('button', $(root)).forEach(b => b.setAttribute('aria-checked', String(b.dataset.v === String(val))));
-  }
-  function renderLevels() {
-    $('#pick-level').innerHTML = LEVELS.map(l => {
-      const s = statFor(pick.variant, pick.variant === 'killer' ? 9 : pick.size, l);
-      const best = s && s.best ? `Best ${fmt(s.best)}` : 'No wins yet';
-      return `<button type="button" role="radio" class="level lv-${l}" data-v="${l}" aria-checked="${pick.difficulty === l}"><b>${LEVEL_NAMES[l]}</b><small>${LEVEL_TAGS[l]}</small><span class="best">${best}</span></button>`;
-    }).join('');
-  }
-
-  function renderHome() {
-    $('#today').textContent = new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
-    const r = $('#resume');
-    if (G && ['playing', 'practice'].includes(G.status) && !G.race) {
-      r.hidden = false;
-      $('#resume-title').textContent = (G.daily ? 'Daily · ' : '') + label(G.puzzle);
-      const pct = Math.round(100 * myFilled() / Math.max(1, emptyCount()));
-      $('#resume-meta').textContent = `${fmt(elapsed())} · ${pct}% filled` + (G.mistakes ? ` · ${G.mistakes} mistake${G.mistakes > 1 ? 's' : ''}` : '') + (G.status === 'practice' ? ' · practice' : '');
-    } else r.hidden = true;
-
+  // ------------------------------------------------------- the Sudoku page
+  const inPlay = () => !!G && ['playing', 'practice'].includes(G.status) && !G.race;
+  function solo(el) {
+    const UI = window.BLUI, key = dayKey(), done = daily.done[key], streak = dailyStreakNow();
     if (pick.variant === 'killer') pick.size = 9;
-    segSet('#pick-variant', pick.variant);
-    segSet('#pick-size', pick.size);
-    $$('#pick-size button').forEach(b => { b.disabled = pick.variant === 'killer' && b.dataset.v !== '9'; });
-    $('#variant-note').textContent = VARIANT_NOTES[pick.variant];
-    renderLevels();
-    $('#start').textContent = `Start ${LEVEL_NAMES[pick.difficulty]} ${SIZES[pick.size]}`;
-
-    const key = dayKey(), done = daily.done[key], streak = dailyStreakNow();
-    $('#daily').classList.toggle('done', !!done);
-    $('#daily-title').textContent = LEVEL_NAMES[dailyOpts(key).difficulty];
-    $('#daily-meta').textContent = done ? `Done in ${fmt(done.t)} · ${streak}-day streak` : streak ? `${streak}-day streak, keep it going` : 'A new puzzle every day';
-    const rr = raceRecord, played = rr.wins + rr.losses + rr.draws;
-    $('#race-meta').textContent = played ? `Your record ${rr.wins}–${rr.losses}${rr.draws ? '–' + rr.draws : ''}` : 'Same puzzle, live';
-    $('#install').hidden = !canInstall();
+    const pct = inPlay() ? Math.round(100 * myFilled() / Math.max(1, emptyCount())) : 0;
+    const levels = LEVELS.map(l => {
+      const s = statFor(pick.variant, pick.size, l);
+      return `<button type="button" role="radio" class="level" data-v="${l}" aria-checked="${pick.difficulty === l}"><b>${LEVEL_NAMES[l]}</b><small>${s && s.best ? `Best ${fmt(s.best)}` : LEVEL_TAGS[l]}</small></button>`;
+    }).join('');
+    el.innerHTML = `
+      ${inPlay() ? UI.goCard('id="sd-go"', 'Keep going', `${G.daily ? 'Daily · ' : ''}${label(G.puzzle)} · ${pct}% filled · ${fmt(elapsed())}`, 'hot') : ''}
+      ${UI.goCard('id="sd-daily"', `Daily puzzle · ${LEVEL_NAMES[dailyOpts(key).difficulty]}`, done ? `Done in ${fmt(done.t)} · ${streak}-day streak` : streak ? `${streak}-day streak, keep it going` : 'A new puzzle every day', done ? 'done' : '')}
+      <section class="card">
+        <h2>On your own</h2>
+        <div id="sd-rows">${UI.rows([
+    { key: 'variant', label: 'Style', value: pick.variant, options: Object.entries(VARIANTS), hint: VARIANT_NOTES[pick.variant] },
+    { key: 'size', label: 'Grid', value: pick.size, options: pick.variant === 'killer' ? [[9, SIZES[9]]] : Object.entries(SIZES) },
+  ])}</div>
+        <div class="levels" role="radiogroup" aria-label="Level" id="sd-level">${levels}</div>
+        <button type="button" class="btn go big" id="sd-start">Start ${LEVEL_NAMES[pick.difficulty]} ${SIZES[pick.size]}</button>
+      </section>
+      <div class="links"><button type="button" id="sd-stats">Stats</button><button type="button" id="sd-code">Puzzle code</button><button type="button" id="sd-opts">Board options</button></div>`;
+    const set = (k, v) => { pick[k] = k === 'size' ? +v : v; store.set('pick', pick); window.BLUI.sfx('tap'); solo(el); };
+    UI.onRows($('#sd-rows', el), set);
+    $('#sd-level', el).onclick = e => { const b = e.target.closest('button'); if (b) set('difficulty', b.dataset.v); };
+    on(el, '#sd-go', () => { if (!G) return; paused = false; enterGame(); startClock(); });
+    on(el, '#sd-daily', playDaily);
+    on(el, '#sd-start', () => confirmReplace(() => newGame({ variant: pick.variant, size: pick.size, difficulty: pick.difficulty })));
+    on(el, '#sd-stats', () => openStats(pick.variant, pick.size));
+    on(el, '#sd-code', () => openCode());
+    on(el, '#sd-opts', () => openBoardOptions());
   }
-
-  $('#pick-variant').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; pick.variant = b.dataset.v; store.set('pick', pick); renderHome(); });
-  $('#pick-size').addEventListener('click', e => { const b = e.target.closest('button'); if (!b || b.disabled) return; pick.size = +b.dataset.v; store.set('pick', pick); renderHome(); });
-  $('#pick-level').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; pick.difficulty = b.dataset.v; store.set('pick', pick); renderHome(); });
-  $('#start').onclick = () => confirmReplace(() => newGame({ variant: pick.variant, size: pick.size, difficulty: pick.difficulty }));
-  $('#resume').onclick = () => { if (!G) return; paused = false; enterGame(); startClock(); };
-  $('#daily').onclick = playDaily;
-  $('#race').onclick = () => openRace();
-  $('#open-settings').onclick = openSettings;
-  $('#open-stats').onclick = () => openStats(pick.variant, pick.size);
-  $('#open-code').onclick = () => openCode();
+  (window.BLMenus = window.BLMenus || {}).sudoku = {
+    title: 'Sudoku',
+    line: 'Six levels, big grids, Diagonal and Killer. Race the same puzzle, or take your time.',
+    solo,
+    how: `<p>Fill the grid so every row, every column and every box has each number once.</p>
+      <p>In a room, everyone gets the same puzzle at the same moment. The first to finish wins, and three mistakes puts you out.</p>
+      <p><b>Diagonal</b> adds both long diagonals. <b>Killer</b> gives you cages that add up to the number in their corner, with no repeats inside.</p>`,
+  };
 
   // ------------------------------------------------------------ settings
+  const onOff = v => (v ? '1' : '0');
+  const ON_OFF = [['1', 'On'], ['0', 'Off']];
   function openSettings() {
-    const sw = (key, title, desc) => `
-      <div class="setting">
-        <label for="s-${key}"><b>${title}</b><small>${desc}</small></label>
-        <span class="switch"><input type="checkbox" id="s-${key}" data-k="${key}" ${settings[key] ? 'checked' : ''}><span></span></span>
-      </div>`;
-    const seg = (key, opts) => `<div class="seg" role="radiogroup" data-k="${key}">${Object.entries(opts).map(([v, t]) => `<button type="button" role="radio" data-v="${v}" aria-checked="${settings[key] === v}">${t}</button>`).join('')}</div>`;
+    const UI = window.BLUI;
     openSheet(`
       <h2 id="sheet-title">Settings</h2>
-      <div class="field"><span>Theme</span>${seg('theme', { system: 'Auto', light: 'Light', dark: 'Dark' })}</div>
-      <div class="field"><span>How you enter numbers</span>${seg('inputMode', { cell: 'Cell, then number', number: 'Number, then cells' })}</div>
-      <div>
-        ${sw('lanes', 'Blue lines', 'Extra help when you tap a number: also shade the empty cells in every row and column it already sits in. The white cells left are where it can go.')}
-        ${sw('laneBoxes', 'Shade boxes too', 'Blue lines also cover the boxes that already have that number.')}
-        ${sw('sameNumbers', 'Highlight matching numbers', 'Every copy of the selected number lights up, notes included.')}
-        ${sw('peers', 'Highlight row, column and box', 'Lightly shade the lines and box around the selected cell.')}
-        ${sw('autoClear', 'Clear notes automatically', 'Placing a number removes it from notes in the same row, column and box.')}
-        ${sw('strikes', 'Three strikes', 'Three mistakes ends the game. Races always use this rule.')}
-        ${sw('timer', 'Show timer', 'Your time is still recorded when the clock is hidden.')}
-        ${sw('haptics', 'Vibrate', 'A short buzz on mistakes and wins, on phones that support it.')}
+      <button type="button" class="me-row" data-a="me">${UI.piece(settings.piece, settings.name || '?')}<span><b>${esc(settings.name || 'Add your name')}</b><small>Change your name or your piece</small></span></button>
+      <div id="st-rows">${UI.rows([
+    { key: 'theme', label: 'Theme', value: settings.theme, options: [['system', 'Auto'], ['light', 'Light'], ['dark', 'Dark']] },
+    { key: 'sound', label: 'Sounds', value: onOff(settings.sound !== false), options: ON_OFF },
+    { key: 'haptics', label: 'Vibrate', value: onOff(settings.haptics), options: ON_OFF },
+  ])}</div>
+      <div class="actions">
+        ${canInstall() ? '<button type="button" class="btn" data-a="install">Add Blueline to your home screen</button>' : ''}
+        <button type="button" class="btn danger" data-a="reset">Reset all my stats</button>
+        <button type="button" class="btn ghost" data-a="x">Done</button>
       </div>
-      <label class="field"><span>Your name in races</span><input class="input" id="s-name" maxlength="20" autocomplete="nickname" placeholder="Player" value="${esc(settings.name)}"></label>
-      <div class="actions"><button type="button" class="btn danger" data-a="reset">Reset all stats</button></div>
-      <p class="small muted">Blueline ${VERSION}. No ads, no tracking. Everything stays on this device.</p>`, {
+      <p class="small muted">Blueline ${VERSION}. No ads and no tracking. Your stats stay on this phone.</p>`, {
       onMount: b => {
-        $$('input[type=checkbox]', b).forEach(inp => inp.addEventListener('change', () => {
-          settings[inp.dataset.k] = inp.checked;
+        UI.onRows($('#st-rows', b), (k, v) => {
+          settings[k] = k === 'theme' ? v : v === '1';
           saveSettings();
-          if (G) { updateHead(); paint(); }
-        }));
-        $$('.seg[data-k]', b).forEach(sg => sg.addEventListener('click', e => {
-          const btn = e.target.closest('button');
-          if (!btn) return;
-          settings[sg.dataset.k] = btn.dataset.v;
-          saveSettings();
-          $$('button', sg).forEach(x => x.setAttribute('aria-checked', String(x === btn)));
-          if (sg.dataset.k === 'theme') applyTheme();
-          if (G) paint();
-        }));
-        $('#s-name', b).addEventListener('input', e => { settings.name = e.target.value.slice(0, 20); saveSettings(); });
+          if (k === 'theme') applyTheme();
+          if (k === 'sound') UI.sfx('good');
+          if (k === 'haptics') buzz(20);
+        });
+        on(b, '[data-a=me]', () => window.BLHub.profile(openSettings));
+        on(b, '[data-a=install]', install);
+        on(b, '[data-a=x]', () => closeSheet());
         on(b, '[data-a=reset]', () => {
-          openSheet(`<h2 id="sheet-title">Reset all stats?</h2><p class="lede">This clears best times, win streaks, your daily streak and your race record. It can't be undone.</p>
-            <div class="actions"><button type="button" class="btn danger big" data-a="yes">Reset stats</button><button type="button" class="btn" data-a="no">Keep my stats</button></div>`, {
+          openSheet(`<h2 id="sheet-title">Reset all your stats?</h2><p class="lede">This clears your best times, streaks, guess charts and records in every game. It can’t be undone.</p>
+            <div class="actions"><button type="button" class="btn danger big" data-a="yes">Reset my stats</button><button type="button" class="btn" data-a="no">Keep them</button></div>`, {
             onMount: bb => {
               on(bb, '[data-a=yes]', () => {
                 for (const k of Object.keys(stats)) delete stats[k];
                 Object.assign(daily, { done: {}, streak: 0, best: 0, last: '' });
                 Object.assign(raceRecord, { wins: 0, losses: 0, draws: 0 });
                 store.set('stats', stats); store.set('daily', daily); store.set('raceRecord', raceRecord);
-                closeSheet(); renderHome(); toast('Stats reset');
+                ['wordsStats', 'quizStats', 'fuseStats'].forEach(store.del);
+                closeSheet(); toast('Your stats are reset');
               });
               on(bb, '[data-a=no]', () => openSettings());
             },
           });
         });
+      },
+    });
+  }
+
+  // How the Sudoku board helps you.
+  function openBoardOptions(onClose) {
+    const UI = window.BLUI;
+    const sw = (key, title, hint) => ({ key, label: title, hint, value: onOff(settings[key]), options: ON_OFF });
+    openSheet(`
+      <h2 id="sheet-title">Board options</h2>
+      <div id="bo-rows">${UI.rows([
+    { key: 'inputMode', label: 'Fill in by', value: settings.inputMode, options: [['cell', 'Cell first'], ['number', 'Number first']] },
+    sw('peers', 'Light up the row, column and box', 'Around the cell you picked.'),
+    sw('sameNumbers', 'Light up matching numbers', 'Every copy of the number you picked, notes included.'),
+    sw('lanes', 'Blue lines', 'Pick a number on the pad and every cell it can’t go in turns blue. The white ones are where it could go.'),
+    sw('laneBoxes', 'Blue lines cover boxes too', 'Also shades the boxes that already have it.'),
+    sw('autoClear', 'Tidy my notes', 'Placing a number takes it out of the notes around it.'),
+    sw('strikes', 'Three strikes', 'Three mistakes ends the game. Races always do this.'),
+    sw('timer', 'Show the timer', 'Your time still counts when it’s hidden.'),
+  ])}</div>
+      <div class="actions"><button type="button" class="btn primary big" data-a="x">Done</button></div>`, {
+      onClose,
+      onMount: b => {
+        UI.onRows($('#bo-rows', b), (k, v) => {
+          settings[k] = k === 'inputMode' ? v : v === '1';
+          saveSettings();
+          if (G) { updateHead(); paint(); }
+        });
+        on(b, '[data-a=x]', () => closeSheet());
       },
     });
   }
@@ -1130,257 +1175,8 @@
   }
 
   // ---------------------------------------------------------------- races
-  let R = null;  // lobby state
-  const myName = () => (settings.name || '').trim().slice(0, 20) || 'Player';
-  const cleanName = n => String(n || '').replace(/\s+/g, ' ').trim().slice(0, 20) || 'Opponent';
-
-  function netError(err) {
-    const type = err && err.type;
-    if (type === 'peer-unavailable') return `No race found with code ${R && R.code ? R.code : 'that code'}. Check the code, and make sure they're still on the waiting screen.`;
-    if (type === 'timeout') return 'Couldn’t connect to that race. Make sure you’re both online, then try again.';
-    if (type === 'lib') return 'Couldn’t load the race tools. Check your internet connection.';
-    if (type === 'browser-incompatible') return 'This browser can’t run live races. Try Chrome or Safari.';
-    if (type === 'busy') return 'That race already has two players.';
-    return 'Couldn’t reach the race server. Check your internet connection and try again.';
-  }
-
-  function openRace(joinCode = '') {
-    if (G && G.race) return;
-    if (!R) R = { phase: 'choose', role: null, opts: { variant: pick.variant, size: pick.size, difficulty: pick.difficulty } };
-    if (joinCode) { R.phase = 'join'; R.prefill = joinCode; }
-    renderRace();
-  }
-
-  function selectHtml(id, opts, val, lbl) {
-    return `<select class="select" id="${id}" aria-label="${lbl}">${Object.entries(opts).map(([v, t]) => `<option value="${v}" ${String(v) === String(val) ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
-  }
-
-  function renderRace() {
-    if (!R) return;
-    const o = R.opts;
-    const nameField = `<label class="field"><span>Your name</span><input class="input" id="race-name" maxlength="20" autocomplete="nickname" placeholder="Player" value="${esc(settings.name || '')}"></label>`;
-    const opp = esc(R.oppName || 'Your opponent');
-    let html = '';
-    switch (R.phase) {
-      case 'choose':
-        html = `<h2 id="sheet-title">Race</h2>
-          <p class="lede">You both get the same puzzle at the same moment. First to finish wins. Three mistakes and you're out.</p>
-          ${nameField}
-          <div class="choice">
-            <button type="button" data-a="host"><b>Create a race</b><small>Get a code to send</small></button>
-            <button type="button" data-a="join"><b>Join a race</b><small>Type in their code</small></button>
-          </div>
-          <div class="actions"><button type="button" class="btn ghost" data-a="leave">Close</button></div>`;
-        break;
-      case 'setup':
-        html = `<h2 id="sheet-title">Create a race</h2>
-          <p class="lede">Pick the puzzle you'll both play.</p>
-          <div class="selects">
-            ${selectHtml('race-variant', VARIANTS, o.variant, 'Style')}
-            ${selectHtml('race-size', SIZES, o.variant === 'killer' ? 9 : o.size, 'Grid size')}
-            ${selectHtml('race-level', LEVEL_NAMES, o.difficulty, 'Difficulty')}
-          </div>
-          <div class="actions">
-            <button type="button" class="btn primary big" data-a="create">Create race</button>
-            <button type="button" class="btn ghost" data-a="back">Back</button>
-          </div>`;
-        break;
-      case 'hosting':
-        html = `<h2 id="sheet-title">Create a race</h2>
-          <div class="status-line"><span class="spinner"></span>Setting up your race…</div>
-          <div class="actions"><button type="button" class="btn ghost" data-a="leave">Cancel</button></div>`;
-        break;
-      case 'waiting':
-        html = `<h2 id="sheet-title">Send this code</h2>
-          <p class="lede">${esc(label(o))}. Your opponent opens Blueline, taps Race, then Join a race.</p>
-          <div class="race-code" aria-label="Race code">${esc(R.code)}</div>
-          <div class="actions row">
-            <button type="button" class="btn primary" data-a="share">Share code</button>
-            <button type="button" class="btn" data-a="copy">Copy</button>
-          </div>
-          <div class="status-line"><span class="spinner"></span>Waiting for your opponent to join…</div>
-          <p class="small muted">Keep Blueline open on this screen until they join.</p>
-          <div class="actions"><button type="button" class="btn ghost" data-a="leave">Cancel race</button></div>`;
-        break;
-      case 'ready':
-        html = `<h2 id="sheet-title">${opp} is here</h2>
-          <p class="lede">${esc(label(o))}. When you tap Start, you both get a 3-second countdown.</p>
-          <div class="status-line ok">Connected</div>
-          <div class="actions">
-            <button type="button" class="btn primary big" data-a="start" ${R.starting ? 'disabled' : ''}>${R.starting ? 'Getting the puzzle ready…' : 'Start race'}</button>
-            <button type="button" class="btn ghost" data-a="leave">Leave race</button>
-          </div>`;
-        break;
-      case 'join':
-        html = `<h2 id="sheet-title">Join a race</h2>
-          <p class="lede">Type in the 5-letter code your opponent sent you.</p>
-          <input class="input code" id="race-code-in" maxlength="5" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="K7P2Q" value="${esc(R.prefill || '')}" aria-label="Race code">
-          ${R.error ? `<p class="status-line err">${esc(R.error)}</p>` : ''}
-          <div class="actions">
-            <button type="button" class="btn primary big" data-a="dojoin">Join race</button>
-            <button type="button" class="btn ghost" data-a="back">Back</button>
-          </div>`;
-        break;
-      case 'joining':
-        html = `<h2 id="sheet-title">Join a race</h2>
-          <div class="status-line"><span class="spinner"></span>Connecting to race ${esc(R.code)}…</div>
-          <div class="actions"><button type="button" class="btn ghost" data-a="leave">Cancel</button></div>`;
-        break;
-      case 'joined':
-        html = `<h2 id="sheet-title">You're in</h2>
-          <p class="lede">Connected to ${opp}. The race starts when they tap Start.</p>
-          <div class="status-line"><span class="spinner"></span>Waiting for the start…</div>
-          <div class="actions"><button type="button" class="btn ghost" data-a="leave">Leave race</button></div>`;
-        break;
-      case 'error':
-        html = `<h2 id="sheet-title">Race stopped</h2>
-          <p class="status-line err">${esc(R.error || 'The connection dropped.')}</p>
-          <div class="actions">
-            <button type="button" class="btn primary" data-a="restart">Try again</button>
-            <button type="button" class="btn ghost" data-a="leave">Close</button>
-          </div>`;
-        break;
-      default: return;
-    }
-    openSheet(html, { locked: true, onMount: wireRace });
-  }
-
-  function wireRace(b) {
-    const nameIn = $('#race-name', b);
-    if (nameIn) nameIn.addEventListener('input', () => { settings.name = nameIn.value.slice(0, 20); saveSettings(); });
-    on(b, '[data-a=host]', () => { R.phase = 'setup'; renderRace(); });
-    on(b, '[data-a=join]', () => { R.phase = 'join'; R.error = ''; renderRace(); });
-    on(b, '[data-a=back]', () => { R.phase = 'choose'; R.error = ''; renderRace(); });
-    on(b, '[data-a=leave]', () => leaveRace());
-    on(b, '[data-a=restart]', () => { Race.close(); R = null; openRace(); });
-    const vSel = $('#race-variant', b);
-    if (vSel) vSel.onchange = () => { if (vSel.value === 'killer') $('#race-size', b).value = '9'; };
-    on(b, '[data-a=create]', async () => {
-      R.opts = { variant: vSel.value, size: vSel.value === 'killer' ? 9 : +$('#race-size', b).value, difficulty: $('#race-level', b).value };
-      R.role = 'host'; R.phase = 'hosting';
-      renderRace();
-      try {
-        const code = await Race.host(onNet);
-        if (!R || R.phase !== 'hosting') return;
-        R.code = code; R.phase = 'waiting';
-        R.gen = generate(Object.assign({ seed: E.randomSeed() }, R.opts));
-        R.gen.catch(() => {});
-        renderRace();
-      } catch (err) {
-        if (!R) return;
-        R.phase = 'error'; R.error = netError(err);
-        renderRace();
-      }
-    });
-    on(b, '[data-a=share]', () => shareText(`Race me in Blueline Sudoku! Code: ${R.code}\n${appUrl()}#race-${R.code}`));
-    on(b, '[data-a=copy]', () => copyText(R.code));
-    on(b, '[data-a=start]', startRaceAsHost);
-    const codeIn = $('#race-code-in', b);
-    const doJoin = async () => {
-      const code = codeIn.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
-      if (code.length !== 5 || [...code].some(ch => !Race.CODE_ALPHABET.includes(ch))) {
-        R.prefill = code; R.error = 'Race codes are 5 letters and numbers, like K7P2Q.';
-        renderRace();
-        return;
-      }
-      R.role = 'guest'; R.code = code; R.prefill = code; R.phase = 'joining'; R.error = '';
-      renderRace();
-      try {
-        await Race.join(code, onNet);
-        if (R && R.phase === 'joining') { R.phase = 'joined'; renderRace(); }
-      } catch (err) {
-        if (!R) return;
-        R.phase = 'join'; R.error = netError(err);
-        renderRace();
-      }
-    };
-    if (codeIn) {
-      codeIn.addEventListener('keydown', e => { if (e.key === 'Enter') doJoin(); });
-      on(b, '[data-a=dojoin]', doJoin);
-    }
-  }
-
-  async function startRaceAsHost() {
-    if (!R || R.starting) return;
-    R.starting = true;
-    renderRace();
-    let p = null;
-    try { p = await R.gen; } catch (e) { p = null; }
-    if (!p) { try { p = await generate(Object.assign({ seed: E.randomSeed() }, R.opts)); } catch (e) { p = null; } }
-    if (!R) return;
-    R.starting = false;
-    if (!p) { R.phase = 'error'; R.error = 'The puzzle didn’t build. Try again.'; renderRace(); return; }
-    if (!Race.send({ t: 'start', puzzle: p })) { R.phase = 'error'; R.error = `${R.oppName || 'Your opponent'} disconnected.`; renderRace(); return; }
-    beginRace(p);
-  }
-
-  function onNet(ev) {
-    if (!R) return;
-    if (ev.type === 'open') {
-      Race.send({ t: 'hello', name: myName(), v: 1 });
-      if (R.role === 'host' && R.phase === 'waiting') { R.phase = 'ready'; renderRace(); }
-      else if (R.role === 'guest' && R.phase === 'joining') { R.phase = 'joined'; renderRace(); }
-      return;
-    }
-    if (ev.type === 'data') { handleMsg(ev.data); return; }
-    if (ev.type === 'close') { oppGone(); return; }
-    if (ev.type === 'error') {
-      const t = ev.error && ev.error.type;
-      if (R.phase === 'waiting' && ['network', 'server-error', 'socket-error', 'socket-closed'].includes(t)) { R.phase = 'error'; R.error = netError(ev.error); renderRace(); }
-    }
-  }
-
-  function handleMsg(m) {
-    if (!m || typeof m !== 'object' || !R) return;
-    switch (m.t) {
-      case 'hello':
-        R.oppName = cleanName(m.name);
-        if (['ready', 'joined'].includes(R.phase) && sheetOpen() && !(G && G.race)) renderRace();
-        if (G && G.race) { G.race.oppName = R.oppName; updateRaceBar(); }
-        break;
-      case 'busy':
-        Race.close();
-        R.phase = 'join'; R.error = netError({ type: 'busy' });
-        renderRace();
-        break;
-      case 'start': {
-        if (R.role !== 'guest') return;
-        const p = sanitizePuzzle(m.puzzle);
-        if (!p) { R.phase = 'error'; R.error = 'The race puzzle arrived damaged. Ask them to start again.'; renderRace(); return; }
-        beginRace(p);
-        break;
-      }
-      case 'progress':
-        if (G && G.race) { G.race.opp.filled = Math.max(0, m.filled | 0); G.race.opp.mistakes = Math.max(0, m.mistakes | 0); updateRaceBar(); }
-        break;
-      case 'done':
-        if (G && G.race && G.race.opp.status === 'racing') { G.race.opp.status = 'done'; G.race.opp.time = Math.max(0, +m.time || 0); G.race.opp.filled = G.race.total; resolveRace(); }
-        break;
-      case 'out':
-        if (G && G.race && G.race.opp.status === 'racing') { G.race.opp.status = 'out'; resolveRace(); }
-        break;
-      case 'bye':
-        oppGone();
-        break;
-      default:
-    }
-  }
-
-  function oppGone() {
-    if (!R) return;
-    if (G && G.race) {
-      if (G.race.opp.status === 'racing') { G.race.opp.status = 'left'; resolveRace(); }
-      G.race.gone = true;
-      updateRaceBar();
-      if (G.race.result && sheetOpen()) showRaceResult();
-      return;
-    }
-    if (['ready', 'joined'].includes(R.phase) || R.starting) {
-      R.phase = 'error'; R.error = `${R.oppName || 'Your opponent'} left the race.`; R.starting = false;
-      renderRace();
-    }
-  }
-
+  // Races happen in rooms (sudoku-room.js). This is the board's side of one: the shared
+  // countdown, everyone's place on the line, and the result.
   function sanitizePuzzle(p) {
     try {
       if (!p || typeof p !== 'object') return null;
@@ -1413,20 +1209,28 @@
     } catch (e) { return null; }
   }
 
-  function raceSend(msg) {
-    if (G && G.race && G.race.room) { G.race.room.send(msg); return true; }
-    return Race.send(msg);
-  }
-  // room: { send(msg), again(), leave(), oppName, delay } for races in a room.
+  const raceSend = msg => { if (G && G.race) G.race.room.send(msg); };
+  const myPct = () => Math.round(100 * myFilled() / Math.max(1, G.race.total));
+  const racers = () => G.race.room.racers({ pct: G.race.me === 'done' ? 100 : myPct(), status: G.race.me, time: G.race.myTime });
+  // room: { send(msg), racers(mine), again(), lobby(), leave(), askLeave(), canStart(), host(), alone, delay }
   function beginRace(puzzle, room) {
     closeSheet();
     const race = {
-      role: room ? 'room' : R.role, oppName: room ? room.oppName || 'Everyone else' : R.oppName || 'Opponent', startAt: 0, endAt: 0, room: room || null,
-      total: puzzle.givens.filter(v => !v).length,
-      opp: { filled: 0, mistakes: 0, status: 'racing', time: 0 },
-      me: 'racing', myTime: 0, result: null, gone: false, note: '',
+      room, oppName: 'Everyone else', startAt: 0, endAt: 0, total: puzzle.givens.filter(v => !v).length,
+      opp: { filled: 0, mistakes: 0, status: 'racing', time: 0 }, me: 'racing', myTime: 0, result: null, shown: '',
     };
     startGame(puzzle, { race });
+    const was = store.get('raceGame', null);
+    if (was && was.id === room.id && was.startAt && Array.isArray(was.vals) && was.vals.length === G.vals.length) {
+      Object.assign(G, { vals: was.vals, notes: Array.isArray(was.notes) ? was.notes : G.notes, mistakes: was.mistakes || 0, status: was.status, finalTime: was.finalTime });
+      Object.assign(race, { startAt: was.startAt, endAt: was.endAt || 0, me: was.me, myTime: was.myTime, result: was.result || null });
+      if (G.status === 'playing') startClock();
+      updateHead();
+      paint();
+      updateRaceBar();
+      if (race.result) setTimeout(showRaceResult, 400);
+      return;
+    }
     G.status = 'countdown';
     paint();
     updateRaceBar();
@@ -1439,6 +1243,7 @@
         el.hidden = true;
         G.status = 'playing';
         race.startAt = Date.now();
+        window.BLUI.sfx('go');
         startClock();
         paint();
         return;
@@ -1447,34 +1252,24 @@
       el.classList.remove('tick');
       void el.offsetWidth;
       el.classList.add('tick');
+      window.BLUI.sfx('count');
       buzz(15);
       n--;
       setTimeout(tick, 850);
     };
-    if (room && room.delay > 0) {
-      el.hidden = false;
-      el.textContent = '';
-      setTimeout(tick, room.delay);
-    } else tick();
+    el.textContent = '';
+    if (room.delay > 0) setTimeout(tick, room.delay); else tick();
   }
 
-  function sendProgress() {
-    if (G && G.race && !G.race.gone) raceSend({ t: 'progress', filled: myFilled(), mistakes: G.mistakes });
-  }
+  function sendProgress() { if (G && G.race) raceSend({ t: 'progress', filled: myFilled(), mistakes: G.mistakes }); }
 
   function updateRaceBar() {
     if (!G || !G.race) return;
-    const r = G.race, total = Math.max(1, r.total);
-    const mine = Math.round(100 * myFilled() / total), theirs = Math.round(100 * r.opp.filled / total);
-    $('#rb-me').style.width = mine + '%';
-    $('#rb-me-pct').textContent = r.me === 'out' ? 'Out' : mine + '%';
-    $('#rb-them').style.width = theirs + '%';
-    $('#rb-them-pct').textContent = r.opp.status === 'done' ? fmt(r.opp.time) : r.opp.status === 'out' ? 'Out' : r.opp.status === 'left' ? 'Left' : theirs + '%';
-    $('#rb-name').textContent = r.oppName;
+    const r = G.race;
+    window.BLUI.track($('#race-track'), racers());
     let note = '';
-    if (r.opp.status === 'out' && r.me === 'racing') note = `${r.oppName} is out of mistakes. Finish to win.`;
-    else if (r.opp.status === 'left' || (r.gone && !r.result)) note = `${r.oppName} left the race.`;
-    else if (r.opp.mistakes && r.opp.status === 'racing') note = `${r.oppName}: ${r.opp.mistakes} mistake${r.opp.mistakes > 1 ? 's' : ''}`;
+    if (r.me === 'racing' && r.opp.status === 'out' && !r.room.alone) note = 'Everyone else is out. Finish it to win.';
+    else if (r.me === 'racing' && r.opp.status === 'left' && !r.room.alone) note = 'Everyone else has gone. Finish it to win.';
     const nEl = $('#rb-note');
     nEl.textContent = note;
     nEl.hidden = !note;
@@ -1496,117 +1291,83 @@
     const r = G.race;
     updateRaceBar();
     if (r.result) return;
-    const me = r.me, op = r.opp.status;
+    const me = r.me, op = r.room.alone ? 'out' : r.opp.status;
     let result = null;
     if (me === 'done') {
       if (op === 'done') result = r.myTime < r.opp.time ? 'win' : r.myTime > r.opp.time ? 'loss' : 'draw';
       else result = 'win';
-    } else if (me === 'out') {
-      result = op === 'out' ? 'draw' : 'loss';
-    } else if (op === 'done') result = 'loss';
-    else if (op === 'left') result = 'win';
+    } else if (me === 'out') result = op === 'out' || op === 'left' ? 'draw' : 'loss';
+    else if (op === 'done') result = 'loss';
     if (!result) return;
     r.result = result;
-    raceRecord[result === 'win' ? 'wins' : result === 'loss' ? 'losses' : 'draws']++;
-    store.set('raceRecord', raceRecord);
+    save();
+    if (!r.room.alone) {
+      raceRecord[result === 'win' ? 'wins' : result === 'loss' ? 'losses' : 'draws']++;
+      store.set('raceRecord', raceRecord);
+    }
+    window.BLUI.sfx(result === 'win' ? 'win' : 'lose');
+    if (result === 'win') window.BLUI.cheer();
     setTimeout(showRaceResult, me === 'done' ? 850 : 300);
   }
 
   function showRaceResult() {
     if (!G || !G.race || !G.race.result) return;
-    const r = G.race, opp = esc(r.oppName);
+    const r = G.race, opp = esc(r.oppName), room = r.room;
     let title, lede;
-    if (r.result === 'win') {
-      title = 'You win';
-      if (r.opp.status === 'done') lede = `You beat ${opp} by ${fmt(r.opp.time - r.myTime)}.`;
-      else if (r.opp.status === 'out') lede = `${opp} ran out of mistakes and you finished.`;
-      else if (r.opp.status === 'left') lede = `${opp} left the race, so it goes to you.`;
-      else lede = `You finished first. ${opp} was at ${Math.round(100 * r.opp.filled / Math.max(1, r.total))}%.`;
+    if (room.alone) {
+      title = r.me === 'done' ? 'Solved' : 'Three mistakes';
+      lede = r.me === 'done' ? `You finished in ${fmt(r.myTime)}.` : 'You’re out of this one.';
+    } else if (r.result === 'win') {
+      title = 'You win!';
+      lede = r.opp.status === 'done' ? `You beat ${opp} by ${fmt(r.opp.time - r.myTime)}.` : 'You finished first.';
     } else if (r.result === 'loss') {
-      title = `${opp} wins`;
-      lede = r.me === 'out' ? 'Three mistakes, so you’re out of this one.' : `${opp} finished in ${fmt(r.opp.time)}.`;
-    } else {
-      title = 'It’s a draw';
-      lede = r.me === 'out' ? 'You both ran out of mistakes.' : 'You finished in the same time.';
-    }
+      title = r.opp.status === 'done' ? `${opp} wins` : 'You’re out';
+      lede = r.opp.status === 'done' ? `${opp} finished in ${fmt(r.opp.time)}.` : 'That was three mistakes.';
+    } else { title = 'Nobody finished'; lede = 'Everyone ran out of mistakes.'; }
+    const rank = x => (x.status === 'done' ? x.time : 1e12 + (x.status === 'racing' ? 0 : 1e6) - x.pct);
+    const list = racers().sort((a, b) => rank(a) - rank(b));
     const canKeep = G.status === 'playing' || G.status === 'lost';
-    const host = r.role === 'host', connected = !r.room && !r.gone && Race.isOpen();
+    const can = room.canStart(), settled = room.settled();
+    const key = JSON.stringify([title, lede, list, can, settled, room.host()]);
+    if (r.shown === key && sheetOpen()) return;
+    r.shown = key;
     openSheet(`
       <h2 id="sheet-title">${title}</h2>
       <p class="lede">${lede}</p>
-      <div class="facts">
-        <div class="fact"><span>You</span><b>${r.me === 'done' ? fmt(r.myTime) : r.me === 'out' ? 'Out' : Math.round(100 * myFilled() / Math.max(1, r.total)) + '%'}</b></div>
-        <div class="fact"><span>${opp}</span><b>${r.opp.status === 'done' ? fmt(r.opp.time) : r.opp.status === 'out' ? 'Out' : r.opp.status === 'left' ? 'Left' : Math.round(100 * r.opp.filled / Math.max(1, r.total)) + '%'}</b></div>
-        <div class="fact"><span>Record</span><b>${raceRecord.wins}–${raceRecord.losses}${raceRecord.draws ? '–' + raceRecord.draws : ''}</b></div>
-      </div>
+      <ol class="places">${list.map(x => `<li class="${x.me ? 'me' : ''}">${window.BLUI.piece(x.piece, x.name)}<b>${esc(x.name)}</b><span>${x.status === 'done' ? fmt(x.time) : x.status === 'out' ? 'Out' : x.status === 'left' ? 'Left' : x.pct + '%'}</span></li>`).join('')}</ol>
+      ${!settled ? '' : can ? '' : `<p class="wait-line"><span class="spinner"></span>Waiting for ${esc(room.host())} to start the next one</p>`}
       <div class="actions">
-        ${r.room ? '<button type="button" class="btn primary big" data-a="again">Next puzzle</button>' : ''}
-        ${host && connected ? '<button type="button" class="btn primary big" data-a="rematch">Rematch</button>' : ''}
-        ${!host && connected ? `<div class="status-line"><span class="spinner"></span>${opp} can start a rematch.</div>` : ''}
+        ${settled && can ? '<button type="button" class="btn primary big" data-a="again">Next puzzle</button><button type="button" class="btn" data-a="lobby">Change settings</button>' : ''}
         ${canKeep ? '<button type="button" class="btn" data-a="keep">Keep solving for practice</button>' : ''}
-        <button type="button" class="btn ghost" data-a="leave">Leave race</button>
+        <button type="button" class="btn ghost" data-a="leave">Leave the room</button>
       </div>`, {
       locked: true,
       onMount: b => {
-        on(b, '[data-a=rematch]', async () => {
-          const btn = b.querySelector('[data-a=rematch]');
-          btn.disabled = true; btn.textContent = 'Getting the puzzle ready…';
-          let p = null;
-          try { p = await generate(Object.assign({}, R.opts, { seed: E.randomSeed() })); } catch (e) { p = null; }
-          if (!p || !Race.send({ t: 'start', puzzle: p })) { btn.disabled = false; btn.textContent = 'Rematch'; toast('Rematch didn’t start. Try again.'); return; }
-          beginRace(p);
-        });
-        on(b, '[data-a=again]', () => { closeSheet(); if (r.room) r.room.again(); });
+        on(b, '[data-a=again]', () => room.again());
+        on(b, '[data-a=lobby]', () => room.lobby());
         on(b, '[data-a=keep]', () => {
           closeSheet();
-          G.status = 'practice';
-          if (!G.race.endAt) G.race.endAt = Date.now();
-          G.elapsed = elapsed();
-          G.race = null;
+          endRace(true);
           updateHead();
           startClock();
           paint();
           save();
         });
-        on(b, '[data-a=leave]', () => leaveRace(true));
+        on(b, '[data-a=leave]', () => room.leave());
       },
     });
   }
 
-  function confirmLeaveRace() {
-    openSheet(`
-      <h2 id="sheet-title">Leave the race?</h2>
-      <p class="lede">${esc((G && G.race && G.race.oppName) || 'Your opponent')} wins if you leave now.</p>
-      <div class="actions">
-        <button type="button" class="btn danger big" data-a="leave">Leave race</button>
-        <button type="button" class="btn" data-a="stay">Keep racing</button>
-      </div>`, {
-      onMount: b => {
-        on(b, '[data-a=leave]', () => {
-          if (G && G.race && !G.race.result) { G.race.result = 'loss'; raceRecord.losses++; store.set('raceRecord', raceRecord); }
-          leaveRace(true);
-        });
-        on(b, '[data-a=stay]', () => closeSheet());
-      },
-    });
-  }
-
-  function leaveRace(home) {
-    const room = G && G.race && G.race.room;
-    if (room) { room.send({ t: 'bye' }); if (room.leave) room.leave(); }
-    else { Race.send({ t: 'bye' }); setTimeout(() => Race.close(), 200); R = null; }
-    closeSheet();
-    if (G && G.race) {
-      if (!G.race.endAt) G.race.endAt = Date.now();
-      G.elapsed = elapsed();
-      G.race = null;
-      if (['playing', 'countdown'].includes(G.status)) G.status = 'practice';
-      stopClock();
-      save();
-      if (home) { show('home'); return; }
-      updateHead();
-      paint();
-    }
+  // The race is over for this phone. keep: carry on with the puzzle as practice. If not,
+  // whatever you were solving before the race comes back.
+  function endRace(keep) {
+    if (!G || !G.race) return;
+    if (!G.race.endAt) G.race.endAt = Date.now();
+    G.elapsed = elapsed();
+    G.race = null;
+    store.del('raceGame');
+    stopClock();
+    if (keep) G.status = 'practice'; else G = loadGame();
   }
 
   // ---------------------------------------------------- install, offline
@@ -1614,14 +1375,15 @@
   const isStandalone = () => (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
   const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const canInstall = () => !isStandalone() && (!!installEvent || isIOS());
-  window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvent = e; if (!$('#home').hidden) renderHome(); });
-  window.addEventListener('appinstalled', () => { installEvent = null; toast('Blueline is on your home screen'); renderHome(); });
-  $('#install').onclick = async () => {
+  const repaintHub = () => { if (window.BLHub && screen === 'hub') window.BLHub.render(); };
+  window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvent = e; repaintHub(); });
+  window.addEventListener('appinstalled', () => { installEvent = null; toast('Blueline is on your home screen'); repaintHub(); });
+  async function install() {
     if (installEvent) {
       installEvent.prompt();
       try { await installEvent.userChoice; } catch (e) { /* dismissed */ }
       installEvent = null;
-      renderHome();
+      repaintHub();
       return;
     }
     openSheet(`
@@ -1631,9 +1393,9 @@
         <li>Tap the <b>Share</b> button (the square with an arrow pointing up).</li>
         <li>Scroll down and tap <b>Add to Home Screen</b>, then <b>Add</b>.</li>
       </ol>
-      <p class="small">Blueline then opens full screen like any other app and works offline.</p>
-      <div class="actions"><button type="button" class="btn" data-a="close">Got it</button></div>`, { onMount: b => on(b, '[data-a=close]', () => closeSheet()) });
-  };
+      <p class="small muted">Blueline then opens full screen like any other app.</p>
+      <div class="actions"><button type="button" class="btn primary big" data-a="close">Got it</button></div>`, { onMount: b => on(b, '[data-a=close]', () => closeSheet()) });
+  }
 
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || /[?&]sw\b/.test(location.search))) {
     // Reload only when an update replaces a running version, never on the first install.
@@ -1645,15 +1407,30 @@
       save();
       location.reload();
     });
+    // An update goes in by itself once you're on the main screen with nothing open. In the
+    // middle of something you're asked, and otherwise it waits until you're back there.
+    let fresh = null, idle = 0;
+    const update = () => { if (fresh) { fresh.postMessage('skip-waiting'); fresh = null; } };
+    const free = () => screen === 'hub' && !sheetOpen() && !/^(INPUT|TEXTAREA)$/.test((document.activeElement || {}).tagName || '');
     const offer = w => {
       if (!w || !navigator.serviceWorker.controller) return;
-      toast('A new version of Blueline is ready.', { label: 'Update', run: () => w.postMessage('skip-waiting') });
+      fresh = w;
+      if (free()) toast('Updating Blueline…');
+      else toast('A new version of Blueline is ready.', { label: 'Update', run: update });
     };
+    setInterval(() => { idle = fresh && free() ? idle + 1 : 0; if (idle >= 3) update(); }, 1000);
     navigator.serviceWorker.register('sw.js').then(reg => {
       if (reg.waiting) offer(reg.waiting);
       reg.addEventListener('updatefound', () => {
         const w = reg.installing;
         if (w) w.addEventListener('statechange', () => { if (w.state === 'installed') offer(w); });
+      });
+      // An app that stays open for days still has to hear about new versions.
+      let checked = Date.now();
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden || Date.now() - checked < 20 * 60000) return;
+        checked = Date.now();
+        reg.update().catch(() => {});
       });
     }).catch(() => { /* offline support unavailable */ });
   }
@@ -1669,20 +1446,22 @@
 
   // Debug and test hook (no game data leaves the device).
   window.__blueline = { get game() { return G; }, engine: E, newGame, paint };
+  // The board side of a Sudoku race in a room, for sudoku-room.js.
   const roomRace = {
     begin(puzzle, room) { const p = sanitizePuzzle(puzzle); if (!p) return false; beginRace(p, room); return true; },
-    // opp: { status: racing|done|out|left, filled, mistakes, time }, name: who that is
+    // opp: whoever is doing best out of everyone else. { status: racing|done|out|left, filled, mistakes, time }
     rival(opp, name) {
-      if (!G || !G.race || !G.race.room) return;
+      if (!G || !G.race) return;
       const r = G.race;
       r.oppName = name || r.oppName;
       Object.assign(r.opp, opp);
       updateRaceBar();
       if (r.opp.status !== 'racing') resolveRace();
+      if (r.shown && r.result) showRaceResult();
     },
-    active: () => !!(G && G.race && G.race.room),
-    current: () => (G && G.race && G.race.room) || null,
-    end: home => { if (G && G.race && G.race.room) leaveRace(home); },
+    refresh() { if (G && G.race) { updateRaceBar(); if (G.race.shown && G.race.result) showRaceResult(); } },
+    active: () => !!(G && G.race),
+    end: () => { closeSheet(); endRace(); },
     filled: () => (G ? myFilled() : 0),
     mistakes: () => (G ? G.mistakes || 0 : 0),
     cells: () => (G ? G.vals.map((v, c) => (G.puzzle.givens[c] ? 2 : v && v === G.puzzle.solution[c] ? 1 : 0)).join('') : ''),
@@ -1693,18 +1472,18 @@
     if (history.state && history.state.s) { try { history.replaceState(null, ''); } catch (e) { /* ignore */ } }
     G = loadGame();
     show('hub');
-    const h = location.hash;
-    let m;
-    if ((m = h.match(/^#race-([A-Za-z0-9]{5})$/))) { show('home'); openRace(m[1].toUpperCase()); }
-    else if ((m = h.match(/^#play-([A-Za-z0-9-]{6,16})$/))) { show('home'); openCode(m[1].toUpperCase()); }
-    if (/^#(race|play)-/.test(h)) { try { history.replaceState(history.state, '', location.pathname + location.search); } catch (e) { /* ignore */ } }
+    const m = location.hash.match(/^#play-([A-Za-z0-9-]{6,16})$/);
+    if (m) {
+      try { history.replaceState(history.state, '', location.pathname + location.search); } catch (e) { /* ignore */ }
+      openPage();
+      openCode(m[1].toUpperCase());
+    }
   }
 
-  // Shared helpers for the game hub (hub.js), which calls BL.boot() once it has loaded.
-  $('#home-back').onclick = () => toHub();
+  // Shared helpers for the rest of the app. hub.js calls BL.boot() once everything has loaded.
   window.BL = {
     openSheet, closeSheet, sheetOpen, toast, shareText, copyText, esc, fmt, settings, saveSettings, store,
-    show, toHub, openSettings, buzz, boot, generate, roomRace, pick: () => Object.assign({}, pick), LEVEL_NAMES, VARIANTS, SIZES,
-    popQuiet: () => { ignorePop = true; history.back(); },
+    show, onBack, openSettings, buzz, boot, generate, roomRace, pick: () => Object.assign({}, pick), LEVEL_NAMES, VARIANTS, SIZES,
+    canInstall, install, appUrl, paintTop, screen: () => screen,
   };
 })();

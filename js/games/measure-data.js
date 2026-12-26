@@ -1,54 +1,38 @@
-/* Measure Up: things with a well-known height, in meters. Buildings are measured to
-   their highest point, animals as an adult standing normally (elephants, horses and
-   moose at the shoulder), mountains above sea level. Rounded; "about" applies.
-   The optional fourth value is the silhouette to draw when the emoji's own shape
-   would mislead (a named outline in measure-stage.js, or another emoji). */
+/* Measure Up: the things and how tall they really are, in meters. The heights are only
+   for working out who guessed best. Players never see them; they judge by eye.
+   Buildings are measured to their highest point, animals to the top of the drawing's
+   pose as a grown adult, mountains above sea level. Everything is rounded.
+   Each entry: [drawing in measure-art.js, name, height]. */
 (function (root) {
   'use strict';
-  const HEIGHTS = [
-    // Landmarks and buildings
-    ['Burj Khalifa', 828, '🏙️'], ['Tokyo Skytree', 634, '🗼'], ['Shanghai Tower', 632, '🏙️'], ['CN Tower', 553, '🗼'],
-    ['One World Trade Center', 541, '🏙️'], ['Petronas Towers', 452, '🏙️'], ['Empire State Building', 443, '🏙️'],
-    ['The Strat tower in Las Vegas', 350, '🗼'], ['Eiffel Tower', 330, '🗼'], ['Burj Al Arab', 321, '🏨', 'sail'],
-    ['Golden Gate Bridge towers', 227, '🌉'], ['Gateway Arch', 192, '🌈', 'arch'], ['Space Needle', 184, '🛸', 'needle'],
-    ['Washington Monument', 169, '🗿', 'obelisk'], ['Great Pyramid of Giza', 139, '🔺'], ['London Eye', 135, '🎡'],
-    ['Atomium in Brussels', 102, '⚛️'], ['Big Ben’s clock tower', 96, '🕰️', 'clocktower'], ['Statue of Liberty, ground to torch', 93, '🗽'],
-    ['Taj Mahal', 73, '🕌'], ['Sydney Opera House', 65, '🎭', 'shells'], ['Leaning Tower of Pisa', 56, '🏛️', 'leaning'],
-    ['Arc de Triomphe', 50, '🏛️'], ['Colosseum', 48, '🏟️'], ['Christ the Redeemer statue', 30, '🗿', 'arms'],
-    ['El Castillo pyramid at Chichén Itzá', 30, '🔺'], ['Great Sphinx of Giza', 20, '🦁'], ['Angel of the North sculpture', 20, '👼', 'wings'],
-    ['A face on Mount Rushmore', 18, '🗿'], ['Letters of the Hollywood Sign', 14, '🎬', 'letter'], ['Lincoln Memorial statue (seated)', 5.8, '🪑'],
-    ['Michelangelo’s David', 5.17, '🗿', '🧍'], ['Rodin’s The Thinker', 1.86, '🤔'], ['Stonehenge’s big sarsen stones', 4.1, '🪨'],
-    // Nature
-    ['Mount Everest', 8849, '🏔️'], ['K2', 8611, '🏔️'], ['Denali', 6190, '🏔️'], ['Mount Kilimanjaro', 5895, '🏔️'],
-    ['Mont Blanc', 4806, '🏔️'], ['Matterhorn', 4478, '🏔️'], ['Mount Fuji', 3776, '🗻'], ['Ben Nevis', 1345, '⛰️'],
-    ['Angel Falls', 979, '💧'], ['Victoria Falls', 108, '💧'], ['Niagara’s Horseshoe Falls', 57, '💧'],
-    ['Hyperion, the tallest known tree', 116, '🌲'], ['General Sherman, a giant sequoia', 84, '🌳'],
-    // Animals
-    ['Brachiosaurus', 12, '🦕'], ['Tyrannosaurus rex, at the hip', 4, '🦖'], ['Giraffe', 5.5, '🦒'],
-    ['African elephant, at the shoulder', 3.3, '🐘'], ['Asian elephant, at the shoulder', 2.7, '🐘'], ['Polar bear standing up', 3, '🐻‍❄️'],
-    ['Ostrich', 2.5, '🐦'], ['Moose, at the shoulder', 2, '🫎'], ['Camel, at the hump', 2, '🐪'], ['Emu', 1.7, '🐦'],
-    ['Gorilla standing up', 1.7, '🦍'], ['Horse, at the shoulder', 1.6, '🐎'], ['Red kangaroo standing', 1.5, '🦘'],
-    ['Flamingo', 1.3, '🦩'], ['Emperor penguin', 1.15, '🐧'], ['Great Dane, at the shoulder', 0.8, '🐕'],
-    ['House cat, at the shoulder', 0.25, '🐈'], ['Chihuahua, at the shoulder', 0.2, '🐕'],
-    // People
-    ['Robert Wadlow, the tallest person ever', 2.72, '🧍'], ['Yao Ming', 2.29, '🏀', '🧍‍♂️'], ['Shaquille O’Neal', 2.16, '🏀', '🧍‍♂️'],
-    ['Average American man', 1.75, '🧍‍♂️'], ['Average American woman', 1.62, '🧍‍♀️'],
-    // Sports
-    ['American football goalposts', 13.7, '🏈', 'goalpost'], ['Olympic diving platform', 10, '🤽', 'platform'], ['Basketball hoop', 3.05, '🏀', 'hoop'],
-    ['Volleyball net (men)', 2.43, '🏐', 'net'], ['Soccer goal', 2.44, '⚽', 'goal'], ['Golf flagstick', 2.13, '⛳'],
-    ['Tennis net, in the middle', 0.914, '🎾', 'lownet'], ['Bowling pin', 0.38, '🎳'], ['Basketball', 0.24, '🏀'],
-    ['Soccer ball', 0.22, '⚽'], ['Table tennis net', 0.1525, '🏓', 'lownet'], ['Golf ball', 0.0427, '⛳', 'ball'],
-    // Vehicles
-    ['Saturn V moon rocket', 110.6, '🚀'], ['Titanic, keel to funnel top', 53, '🚢'], ['Airbus A380', 24.1, '✈️'],
-    ['Boeing 747', 19.4, '✈️'], ['London double-decker bus', 4.4, '🚌'], ['Semi-truck trailer', 4.1, '🚛'],
-    ['Yellow school bus', 3.2, '🚌'], ['Sedan car', 1.45, '🚗'],
-    // Around the house and town
-    ['Telephone pole', 12, '🪵', 'pole'], ['Room ceiling', 2.44, '🏠'], ['Front door', 2.03, '🚪'], ['Kitchen counter', 0.91, '🍳', 'counter'],
-    ['Stanley Cup', 0.895, '🏒', '🏆'], ['Lombardi Trophy', 0.56, '🏆'], ['FIFA World Cup trophy', 0.368, '🏆'],
-    ['Oscar statuette', 0.343, '🏆'], ['Barbie doll', 0.29, '👗'], ['Unsharpened pencil', 0.19, '✏️', 'pencil'],
-    ['Soda can', 0.122, '🥤', 'can'], ['LEGO minifigure', 0.04, '🧍'],
-  ].map(([t, v, e, s]) => (s ? { t, v, e, s } : { t, v, e }));
+  const THINGS = [
+    // Pocket size
+    ['die', 'a board game die', 0.016], ['coin', 'a quarter', 0.0243], ['golfball', 'a golf ball', 0.0427], ['battery', 'an AA battery', 0.0505],
+    ['egg', 'an egg', 0.057], ['tennisball', 'a tennis ball', 0.067], ['king', 'a chess king', 0.095], ['bulb', 'a light bulb', 0.11],
+    ['can', 'a soda can', 0.1226], ['phone', 'a phone', 0.148], ['banana', 'a banana', 0.19],
+    // On the table
+    ['basketball', 'a basketball', 0.24], ['paper', 'a sheet of printer paper', 0.28], ['pineapple', 'a pineapple', 0.3], ['soda', 'a two-liter bottle', 0.31],
+    ['pin', 'a bowling pin', 0.38], ['backpack', 'a school backpack', 0.46],
+    // Knee high and up
+    ['cone', 'a traffic cone', 0.71], ['hydrant', 'a fire hydrant', 0.76], ['skateboard', 'a skateboard, stood on end', 0.8], ['chair', 'a kitchen chair', 0.9],
+    ['guitar', 'an acoustic guitar', 1.02], ['bike', 'a bicycle', 1.05], ['penguin', 'an emperor penguin', 1.15], ['flamingo', 'a flamingo', 1.3],
+    // People size
+    ['car', 'a small car', 1.47], ['person', 'an average grown-up', 1.7], ['fridge', 'a fridge', 1.75], ['door', 'a front door', 2.03],
+    ['goal', 'a soccer goal', 2.44], ['phonebox', 'a red London phone box', 2.51], ['stopsign', 'a stop sign', 2.9], ['sunflower', 'a giant sunflower', 3],
+    // Street size
+    ['schoolbus', 'a school bus', 3.2], ['monster', 'a monster truck', 3.2], ['elephant', 'an African elephant', 3.3], ['hoop', 'a basketball hoop, to the top of the backboard', 3.96],
+    ['decker', 'a double-decker bus', 4.4], ['trex', 'a T. rex', 4.6], ['giraffe', 'a giraffe', 5.5], ['house', 'a two-story house', 8], ['streetlight', 'a street light', 9],
+    ['brachio', 'a Brachiosaurus', 12], ['cactus', 'a giant saguaro cactus', 12], ['letter', 'a letter in the Hollywood Sign', 13.7], ['jet', 'a jumbo jet', 19.4],
+    ['balloon', 'a hot-air balloon', 22], ['xmastree', 'the Rockefeller Center Christmas tree', 23],
+    // Landmarks
+    ['pisa', 'the Leaning Tower of Pisa', 57], ['opera', 'the Sydney Opera House', 65], ['taj', 'the Taj Mahal', 73], ['liberty', 'the Statue of Liberty, base and all', 93],
+    ['bigben', 'Big Ben', 96], ['saturn', 'a Saturn V moon rocket', 111], ['redwood', 'the tallest tree on Earth', 116], ['ferris', 'the London Eye', 135],
+    ['pyramid', 'the Great Pyramid', 139], ['turbine', 'a wind turbine, to the tip of its blade', 164], ['monument', 'the Washington Monument', 169], ['needle', 'the Space Needle', 184],
+    ['arch', 'the Gateway Arch', 192], ['eiffel', 'the Eiffel Tower', 330], ['empire', 'the Empire State Building', 443], ['burj', 'the Burj Khalifa', 828],
+    // Mountains
+    ['fuji', 'Mount Fuji', 3776], ['everest', 'Mount Everest', 8849],
+  ].map(([id, t, v]) => ({ id, t, v }));
 
-  root.MEASURE_DATA = HEIGHTS;
-  if (typeof module === 'object' && module.exports) module.exports = HEIGHTS;
+  root.MEASURE_DATA = THINGS;
+  if (typeof module === 'object' && module.exports) module.exports = THINGS;
 })(typeof self !== 'undefined' ? self : globalThis);

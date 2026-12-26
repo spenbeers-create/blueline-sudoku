@@ -53,9 +53,10 @@
       const left = leftOf(s, p);
       return m.pour >= least(left) && m.pour === amount(left, m.pour);
     },
-    legalMoves(s) {
-      const p = logic.turn(s), left = leftOf(s, p), out = [];
-      if (s.winner != null) return out;
+    // Both pour at once, so say whose moves you want (otherwise it's whoever the game waits on).
+    legalMoves(s, seat) {
+      const p = seat == null ? logic.turn(s) : seat, left = leftOf(s, p), out = [];
+      if (!logic.canAct(s, p)) return out;
       for (let v = least(left); v <= Math.min(GLASS, left); v += 5) {
         const pour = amount(left, v);
         if (!out.some(m => m.pour === pour)) out.push({ pour });

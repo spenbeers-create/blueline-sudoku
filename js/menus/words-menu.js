@@ -1,75 +1,53 @@
-/* Word Duel menu: the daily word, practice in 4 to 7 letters, duels and live
-   races with your partner, words you make for your partner or anyone with a
-   link, stats with a guess chart, and options. */
+/* Word Duel: its room settings and its page on the main screen. The page also has the
+   word of the day, practice words, words you make for someone else, and your stats. */
 (() => {
   'use strict';
-  const BL = window.BL, esc = BL.esc, W = window.BLGames.words;
-  const MENUS = window.BLMenus || (window.BLMenus = {});
-  const $ = (s, el = document) => el.querySelector(s);
-  const $$ = (s, el = document) => Array.from(el.querySelectorAll(s));
+  const BL = window.BL, UI = window.BLUI, R = window.BLRooms, W = window.BLGames.words, V = window.BLViews.words;
+  const esc = BL.esc;
   const on = (root, sel, fn) => { const el = root.querySelector(sel); if (el) el.onclick = fn; };
+  const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+  const seed = () => Math.random().toString(36).slice(2);
 
   const pad2 = n => String(n).padStart(2, '0');
   const dayKey = (d = new Date()) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
   const addDays = (key, n) => { const d = new Date(key + 'T12:00:00'); d.setDate(d.getDate() + n); return dayKey(d); };
-  const appUrl = () => location.origin + location.pathname;
+  const site = () => window.BLHub.site();
   const myName = () => (BL.settings.name || '').trim() || 'A friend';
   const prefs = () => Object.assign({ len: 5, hard: false, contrast: false }, BL.store.get('wordsPrefs', {}));
-  const savePrefs = p => BL.store.set('wordsPrefs', p);
+  const setPrefs = p => BL.store.set('wordsPrefs', Object.assign(prefs(), p));
+  const ON_OFF = [['1', 'On'], ['0', 'Off']];
+  const lenRow = v => ({ key: 'len', label: 'Letters', value: v, options: W.LENGTHS.map(n => [n, String(n)]) });
+  const hardRow = v => ({ key: 'hard', label: 'Hard mode', hint: 'Letters you’ve found have to be in every guess after that.', value: v ? '1' : '0', options: ON_OFF });
 
-  // Rooms: everyone races on the same word at once, on phones or with the TV.
-  window.BLRooms.register('words', {
+  // Everyone races on the same word at once, after a shared countdown.
+  R.register('words', {
     title: 'Word Duel', maxPlayers: 8,
     minPlayers: r => (r.screen ? 1 : 2),
-    describe: st => `${st.len || 5}-letter word${st.hard ? ', hard mode' : ''} · first to solve wins`,
+    defaults: () => ({ len: 5, hard: false }),
+    rows: st => [lenRow(st.len), hardRow(st.hard)],
+    set: (st, key, v) => Object.assign({}, st, { [key]: key === 'len' ? +v : v === '1' }),
+    describe: st => `${st.len || 5}-letter word${st.hard ? ', hard mode' : ''}`,
     async prepare(r) {
       await W.load();
       const st = r.settings || {};
-      return W.create({ seed: Math.random().toString(36).slice(2), len: st.len || 5, hard: !!st.hard, mode: 'live' });
+      return W.create({ seed: seed(), len: st.len || 5, hard: !!st.hard, mode: 'live' });
     },
     start(r, entries, state) {
       r.seats = entries.map(([uid]) => uid);
       r.state = JSON.stringify(state);
-      r.startAt = window.Online.now() + 4500;      // a shared countdown for everyone
+      r.startAt = window.Online.now() + 4500;
     },
   });
-  const blank = () => ({ daily: { played: 0, won: 0, streak: 0, best: 0, lastWin: '', lastPlayed: '', dist: {} }, practice: { played: 0, won: 0, dist: {} }, duel: { w: 0, l: 0, d: 0 }, counted: {} });
+
+  // --------------------------------------------------------------- stats
+  const blank = () => ({ daily: { played: 0, won: 0, streak: 0, best: 0, lastWin: '', lastPlayed: '', dist: {} }, practice: { played: 0, won: 0, dist: {} } });
   const stats = () => { const s = Object.assign(blank(), BL.store.get('wordsStats', {})); s.daily = Object.assign(blank().daily, s.daily); s.practice = Object.assign(blank().practice, s.practice); return s; };
-  const saveStats = s => BL.store.set('wordsStats', s);
-  let api = null, menuEl = null;
-
-  function shareGrid(marks) {
-    const map = prefs().contrast ? { g: '🟧', y: '🟦', '.': '⬛' } : { g: '🟩', y: '🟨', '.': '⬛' };
-    return marks.map(mk => mk.split('').map(x => map[x]).join('')).join('\n');
-  }
-
-  function distBars(dist, highlight, max) {
-    const rows = [];
-    for (let i = 1; i <= max; i++) rows.push([String(i), dist[i] || 0]);
-    rows.push(['X', dist.x || 0]);
+  const streak = () => { const d = stats().daily, t = dayKey(); return d.lastWin === t || d.lastWin === addDays(t, -1) ? d.streak : 0; };
+  // How many guesses it usually takes you. mark: the one you just did.
+  function bars(dist, mark) {
+    const rows = [1, 2, 3, 4, 5, 6].map(i => [String(i), dist[i] || 0]).concat([['Missed', dist.x || 0]]);
     const top = Math.max(1, ...rows.map(r => r[1]));
-    return `<div class="dist">${rows.map(([k, v]) => `<div class="dist-row"><span>${k}</span><i class="${k === String(highlight) ? 'me' : ''}" style="width:${Math.max(8, Math.round(100 * v / top))}%">${v}</i></div>`).join('')}</div>`;
-  }
-
-  // ----------------------------------------------------------- solo games
-  function solo(state, prog, kind, extra = {}) {
-    api.openSolo('words', {
-      state, prog, kind,
-      save: p => extra.save && extra.save(p),
-      done: m => { if (extra.done) extra.done(m); showResult(m, kind, extra); },
-      result: (box, m) => resultBanner(box, m, kind, extra),
-    });
-  }
-
-  function playDaily() {
-    const key = dayKey(), saved = BL.store.get('wordsDaily', null);
-    const st = W.daily(key, prefs().hard);
-    const prog = saved && saved.key === key ? saved.prog : null;
-    solo(st, prog, 'daily', {
-      key,
-      save: p => BL.store.set('wordsDaily', { key, prog: p }),
-      done: m => recordDaily(key, m.mine),
-    });
+    return `<div class="dist" role="img" aria-label="${rows.map(([k, v]) => `${k}: ${v}`).join(', ')}">${rows.map(([k, v]) => `<div><span>${k}</span><i class="${k === String(mark) ? 'me' : ''}" style="width:${Math.round(100 * v / top)}%"></i><b>${v}</b></div>`).join('')}</div>`;
   }
   function recordDaily(key, p) {
     const s = stats(), d = s.daily;
@@ -83,260 +61,135 @@
       d.best = Math.max(d.best, d.streak);
       d.lastWin = key;
     } else { d.dist.x = (d.dist.x || 0) + 1; d.streak = 0; }
-    saveStats(s);
+    BL.store.set('wordsStats', s);
   }
-  const dailyStreak = () => { const d = stats().daily, t = dayKey(); return d.lastWin === t || d.lastWin === addDays(t, -1) ? d.streak : 0; };
+  function recordPractice(p) {
+    const s = stats(), d = s.practice, k = p.solved ? p.guesses.length : 'x';
+    d.played++;
+    if (p.solved) d.won++;
+    d.dist[k] = (d.dist[k] || 0) + 1;
+    BL.store.set('wordsStats', s);
+  }
 
-  function playPractice(fresh) {
-    const saved = BL.store.get('wordsPractice', null);
-    const p = prefs();
-    let state, prog = null;
-    if (!fresh && saved && saved.state && saved.prog && !saved.prog.done) { state = saved.state; prog = saved.prog; }
-    else state = W.create({ len: p.len, hard: p.hard, mode: 'practice' });
-    solo(state, prog, 'practice', {
-      save: pr => BL.store.set('wordsPractice', { state, prog: pr }),
-      done: m => {
-        const s = stats(), pr = s.practice;
-        pr.played++;
-        if (m.mine.solved) { pr.won++; pr.dist[m.mine.guesses.length] = (pr.dist[m.mine.guesses.length] || 0) + 1; } else pr.dist.x = (pr.dist.x || 0) + 1;
-        saveStats(s);
-      },
+  // --------------------------------------------------------- on your own
+  let api = null;
+  function playDaily() {
+    const key = dayKey(), saved = BL.store.get('wordsDaily', null);
+    api.openSolo('words', {
+      state: W.daily(key, prefs().hard), prog: saved && saved.key === key ? saved.prog : null, title: `Word of the day #${W.dailyNumber(key)}`,
+      save: p => BL.store.set('wordsDaily', { key, prog: p }),
+      done: m => recordDaily(key, m.mine),
+      result: m => result(m, 'daily', key),
     });
   }
-
+  function playPractice(fresh) {
+    const saved = BL.store.get('wordsPractice', null), p = prefs();
+    const keep = !fresh && saved && saved.state && saved.prog && !saved.prog.done;
+    const state = keep ? saved.state : W.create({ len: p.len, hard: p.hard, mode: 'practice' });
+    api.openSolo('words', {
+      state, prog: keep ? saved.prog : null, title: 'Practice',
+      save: prog => BL.store.set('wordsPractice', { state, prog }),
+      done: m => recordPractice(m.mine),
+      result: m => result(m, 'practice'),
+    });
+  }
   function playLink(code) {
     const o = W.decodeLink(code);
     if (!o) { BL.toast('That word link doesn’t work. Ask them to send it again.'); return; }
-    const state = W.create({ word: o.w, mode: 'custom', by: o.n || 'A friend', hint: o.h, max: o.m });
-    const all = BL.store.get('wordsLinks', {});
-    const prog = all[code] || null;
-    solo(state, prog, 'link', {
-      code,
+    const by = o.n || 'A friend';
+    api.openSolo('words', {
+      state: W.create({ word: o.w, mode: 'custom', by, hint: o.h, max: o.m }), prog: BL.store.get('wordsLinks', {})[code] || null, title: `${by}’s word`,
       save: p => { const a = BL.store.get('wordsLinks', {}); a[code] = p; const keys = Object.keys(a); if (keys.length > 30) delete a[keys[0]]; BL.store.set('wordsLinks', a); },
+      result: m => result(m, 'link'),
     });
   }
-
-  function shareFor(m, kind, extra) {
-    const s = m.state, p = m.mine, n = p.solved ? p.guesses.length : 'X';
-    const grid = shareGrid(p.marks);
-    if (kind === 'daily') return `Blueline Word Duel #${W.dailyNumber(extra.key)} ${n}/${s.max}${s.hard ? '*' : ''}\n\n${grid}\n\n${appUrl()}`;
-    if (kind === 'link') return `${p.solved ? `I guessed ${s.by}’s word in ${n}/${s.max}!` : `${s.by}’s word beat me.`}\n\n${grid}\n\nMake one for me in Blueline: ${appUrl()}`;
-    return `Blueline Word Duel · ${s.len} letters · ${n}/${s.max}${s.hard ? '*' : ''}\n\n${grid}`;
+  function shareFor(m, kind, key) {
+    const s = m.state, p = m.mine, n = p.solved ? p.guesses.length : 'X', map = prefs().contrast ? { g: '🟧', y: '🟦', '.': '⬛' } : { g: '🟩', y: '🟨', '.': '⬛' };
+    const grid = p.marks.map(mk => mk.split('').map(x => map[x]).join('')).join('\n');
+    if (kind === 'daily') return `Blueline word of the day #${W.dailyNumber(key)}: ${n}/${s.max}${s.hard ? '*' : ''}\n\n${grid}\n\n${site()}`;
+    if (kind === 'link') return `${p.solved ? `I got ${s.by}’s word in ${n}/${s.max}!` : `${s.by}’s word beat me.`}\n\n${grid}\n\nMake one for me on Blueline: ${site()}`;
+    return `Blueline Word Duel, ${s.len} letters: ${n}/${s.max}${s.hard ? '*' : ''}\n\n${grid}\n\n${site()}`;
+  }
+  // The panel at the end of a word on your own.
+  function result(m, kind, key) {
+    const p = m.mine, s = m.state, n = p.guesses.length, days = streak();
+    const title = p.solved ? ['How did you know?', 'Two guesses!', 'That was quick', 'Nice', 'Got there', 'Just in time'][Math.min(5, n - 1)] : 'Not this time';
+    const text = `${p.solved ? `You got it in ${plural(n, 'guess', 'guesses')}.` : `The word was ${s.word.toUpperCase()}.`}${kind === 'daily' ? ` ${days ? `That’s ${plural(days, 'day')} in a row. ` : ''}There’s a new word tomorrow.` : ''}`;
+    const done = { label: 'Done', run: window.BLMatch.leave };
+    return {
+      win: p.solved || null, title, text, extra: kind === 'link' ? '' : bars(stats()[kind].dist, p.solved ? n : 'Missed'),
+      buttons: kind === 'practice' ? [{ label: 'New word', cls: 'primary', run: () => playPractice(true) }, { label: 'Share', run: () => BL.shareText(shareFor(m, kind)) }, done]
+        : [{ label: 'Share', cls: 'primary', run: () => BL.shareText(shareFor(m, kind, key)) }, kind === 'link' ? { label: 'Make one', run: makeWord } : null, done].filter(Boolean),
+    };
   }
 
-  function resultBanner(box, m, kind, extra) {
-    const p = m.mine, s = m.state;
-    box.hidden = false;
-    box.className = 'p-result';
-    const title = p.solved ? ['Genius', 'Brilliant', 'Great', 'Nice', 'Solid', 'Phew'][Math.min(5, p.guesses.length - 1)] : 'Not this time';
-    box.innerHTML = `<div><b>${title}</b><p>${p.solved ? `Solved in ${p.guesses.length}.` : `The word was ${esc(s.word.toUpperCase())}.`}${kind === 'daily' ? ` Daily streak: ${dailyStreak()}.` : ''}</p></div>
-      <div class="actions row">
-        <button type="button" class="btn primary" data-a="share">Share</button>
-        ${kind === 'practice' ? '<button type="button" class="btn" data-a="again">New word</button>' : '<button type="button" class="btn" data-a="stats">Stats</button>'}
-        <button type="button" class="btn" data-a="menu">Menu</button>
-      </div>`;
-    on(box, '[data-a=share]', () => BL.shareText(shareFor(m, kind, extra)));
-    on(box, '[data-a=again]', () => playPractice(true));
-    on(box, '[data-a=stats]', () => showResult(m, kind, extra));
-    on(box, '[data-a=menu]', () => api.back());
-    return true;
-  }
-
-  function showResult(m, kind, extra) {
-    const p = m.mine, s = m.state, st = stats();
-    const d = kind === 'daily' ? st.daily : st.practice;
-    const pct = d.played ? Math.round(100 * d.won / d.played) : 0;
-    setTimeout(() => BL.openSheet(`
-      <h2 id="sheet-title">${p.solved ? `Solved in ${p.guesses.length}` : 'So close'}</h2>
-      ${p.solved ? '' : `<p class="lede">The word was <b>${esc(s.word.toUpperCase())}</b>.</p>`}
-      ${kind === 'link' ? `<p class="lede">That was ${esc(s.by)}’s word. Send them your result, or make one back.</p>` : `
-      <div class="facts">
-        <div class="fact"><span>Played</span><b>${d.played}</b></div>
-        <div class="fact"><span>Won</span><b>${pct}%</b></div>
-        <div class="fact"><span>${kind === 'daily' ? 'Streak' : 'Wins'}</span><b>${kind === 'daily' ? dailyStreak() : d.won}</b></div>
-      </div>
-      <div class="field"><span>Guesses</span>${distBars(d.dist, p.solved ? p.guesses.length : 'X', 6)}</div>`}
-      <div class="actions">
-        <button type="button" class="btn primary big" data-a="share">Share result</button>
-        ${kind === 'practice' ? '<button type="button" class="btn" data-a="again">New word</button>' : ''}
-        <button type="button" class="btn" data-a="make">Make a word for someone</button>
-        <button type="button" class="btn ghost" data-a="close">Close</button>
-      </div>`, {
-      onMount: b => {
-        on(b, '[data-a=share]', () => BL.shareText(shareFor(m, kind, extra)));
-        on(b, '[data-a=again]', () => { BL.closeSheet(); playPractice(true); });
-        on(b, '[data-a=make]', () => makeWord());
-        on(b, '[data-a=close]', () => BL.closeSheet());
-      },
-    }), 900);
-  }
-
-  // ------------------------------------------------------------ make a word
+  // -------------------------------------------------- a word for someone else
   function makeWord() {
-    const partner = api.partner();
     BL.openSheet(`
       <h2 id="sheet-title">Make a word</h2>
-      <p class="lede">Pick any real word from 4 to 7 letters. They get 6 guesses to find it.</p>
-      <label class="field"><span>Your word</span><input class="input code" id="mw-word" maxlength="7" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="PIZZA"></label>
-      <p class="status-line" id="mw-msg"></p>
-      <label class="field"><span>Hint, if you want</span><input class="input" id="mw-hint" maxlength="60" autocomplete="off" placeholder="Something you’d order on a Friday"></label>
-      <div class="actions">
-        ${partner ? `<button type="button" class="btn primary big" data-a="send">Send to ${esc(partner.name)}</button>` : ''}
-        <button type="button" class="btn ${partner ? '' : 'primary big'}" data-a="link">Share a link with anyone</button>
-        <button type="button" class="btn ghost" data-a="close">Cancel</button>
-      </div>
-      <p class="small muted">Links work for anyone, even without linking phones. The word is scrambled in the link so they can’t peek.</p>`, {
+      <p class="lede">Pick a word and send the link to anyone. They get six guesses.</p>
+      <input class="input code" id="mw-word" maxlength="7" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="PIZZA" aria-label="Your word">
+      <p class="status-line" id="mw-msg">Any real word with 4 to 7 letters.</p>
+      <label class="field"><span>Hint, if you want one</span><input class="input" id="mw-hint" maxlength="60" autocomplete="off" placeholder="Good on a Friday"></label>
+      <div class="actions"><button type="button" class="btn primary big" data-a="link">Send the link</button><button type="button" class="btn ghost" data-a="close">Cancel</button></div>
+      <p class="small muted">The word is scrambled in the link, so they can’t peek.</p>`, {
       onMount: b => {
-        const inp = $('#mw-word', b), msg = $('#mw-msg', b);
+        const inp = b.querySelector('#mw-word'), msg = b.querySelector('#mw-msg');
+        const say = (cls, t) => { msg.className = `status-line ${cls}`; msg.textContent = t; };
         const check = () => {
           const w = inp.value.toLowerCase().replace(/[^a-z]/g, '');
-          if (w.length < 4) { msg.className = 'status-line'; msg.textContent = 'Words need 4 to 7 letters.'; return null; }
-          if (!W.isWord(w)) { msg.className = 'status-line err'; msg.textContent = `${w.toUpperCase()} isn’t in the word list. Try another.`; return null; }
-          msg.className = 'status-line ok'; msg.textContent = `${w.toUpperCase()} works. ${w.length} letters.`;
+          if (w.length < 4) { say('', 'Any real word with 4 to 7 letters.'); return null; }
+          if (!W.isWord(w)) { say('err', `${w.toUpperCase()} isn’t in the word list. Try another.`); return null; }
+          say('ok', `${w.toUpperCase()} works.`);
           return w;
         };
         inp.addEventListener('input', check);
-        const hint = () => $('#mw-hint', b).value.trim().slice(0, 60);
-        on(b, '[data-a=send]', () => {
-          const w = check();
-          if (!w) { inp.focus(); return; }
-          BL.closeSheet();
-          api.startOnline('words', { mode: 'custom', word: w, hint: hint(), by: myName() });
-        });
         on(b, '[data-a=link]', () => {
-          const w = check();
+          const w = check(), hint = b.querySelector('#mw-hint').value.trim().slice(0, 60);
           if (!w) { inp.focus(); return; }
-          const code = W.encodeLink({ w, n: myName(), h: hint(), m: 6 });
-          BL.shareText(`I made you a word to guess in Blueline${hint() ? ` (hint: ${hint()})` : ''}. Can you get it in 6? ${appUrl()}#w-${code}`);
+          BL.shareText(`I made you a word on Blueline${hint ? ` (hint: ${hint})` : ''}. Can you get it in six? ${site()}#w-${W.encodeLink({ w, n: myName(), h: hint, m: 6 })}`);
         });
         on(b, '[data-a=close]', () => BL.closeSheet());
+        inp.focus();
       },
     });
   }
 
-  // ------------------------------------------------------------------ menu
-  function render(el) {
-    menuEl = el;
+  // -------------------------------------------------------------- the page
+  function solo(el, a) {
+    api = a;
     if (!W.ready()) {
-      el.innerHTML = '<div class="status-line"><span class="spinner"></span>Loading the word lists…</div>';
-      W.load().then(() => render(el)).catch(() => { el.innerHTML = '<p class="status-line err">The word lists didn’t load. Check your connection, then open Word Duel again.</p>'; });
+      el.innerHTML = '<p class="wait-line"><span class="spinner"></span>Loading the words</p>';
+      W.load().then(() => api.redraw()).catch(() => { el.innerHTML = '<p class="page-note">The words didn’t load. Check your connection, then open Word Duel again.</p>'; });
       return;
     }
-    const p = prefs(), st = stats(), partner = api.partner(), pn = partner ? esc(partner.name) : '';
-    const key = dayKey(), daily = BL.store.get('wordsDaily', null), today = daily && daily.key === key ? daily.prog : null;
-    const practice = BL.store.get('wordsPractice', null);
-    const streak = dailyStreak();
-    const dailyMeta = today && today.done ? (today.solved ? `Solved in ${today.guesses.length} · ${streak}-day streak` : `Missed today · come back tomorrow`) : today && today.guesses.length ? `${today.guesses.length} guess${today.guesses.length > 1 ? 'es' : ''} in · keep going` : streak ? `${streak}-day streak, keep it going` : 'Same word for everyone today';
-    const online = api.games('words').filter(([, r]) => r.status === 'active');
-    const label = r => {
-      const mine = api.isMyMove(r);
-      if (r.mode === 'custom') return mine ? `${pn} sent you a word` : `${pn} is guessing your word`;
-      if (r.mode === 'live') return 'Live race';
-      return mine ? 'Duel · your turn' : `Duel · waiting on ${pn}`;
-    };
-
+    const p = prefs(), st = stats(), key = dayKey(), days = streak();
+    const daily = BL.store.get('wordsDaily', null), today = daily && daily.key === key ? daily.prog : null, prac = BL.store.get('wordsPractice', null);
+    const over = !!(today && today.done), going = !!(today && today.guesses.length);
+    const sub = over ? (today.solved ? `You got it in ${today.guesses.length}. ${plural(days, 'day')} in a row` : 'You missed it. New word tomorrow') : going ? `${plural(today.guesses.length, 'guess', 'guesses')} in` : days ? `${plural(days, 'day')} in a row. Keep it going` : 'The same word for everyone today';
     el.innerHTML = `
-      <button type="button" class="resume daily-card${today && today.done ? ' done' : ''}" id="wm-daily">
-        <span class="resume-k">Daily word #${W.dailyNumber(key)}</span>
-        <span class="resume-t">${today && today.done ? 'See today’s result' : today && today.guesses.length ? 'Continue today’s word' : 'Play today’s word'}</span>
-        <span class="resume-m">${esc(dailyMeta)}</span>
-        <svg class="resume-go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
-      </button>
-      ${practice && practice.prog && !practice.prog.done && practice.prog.guesses.length ? `<button type="button" class="turn-row" id="wm-cont"><span class="gi gi-words" aria-hidden="true"></span><span><b>Continue practice</b><small>${practice.state.len} letters · ${practice.prog.guesses.length} guesses in</small></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>` : ''}
-      ${online.length ? `<section class="turns"><h2>Games with ${pn}</h2>${online.map(([gid, r]) => `<button type="button" class="turn-row ${api.isMyMove(r) ? 'hot' : ''}" data-gid="${gid}"><span class="gi gi-words" aria-hidden="true"></span><span><b>${esc(label(r))}</b><small>${(JSON.parse(r.state).len || 5)} letters</small></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>`).join('')}</section>` : ''}
-
-      <section class="panel" aria-labelledby="wm-p">
-        <h2 id="wm-p">Practice</h2>
-        <div class="pick-row"><span class="pick-label">Letters</span><div class="seg" role="radiogroup" id="wm-len">${W.LENGTHS.map(L => `<button type="button" role="radio" data-v="${L}" aria-checked="${L === p.len}">${L}</button>`).join('')}</div></div>
-        <button type="button" class="btn primary big" id="wm-practice">New ${p.len}-letter word</button>
-      </section>
-
-      <section class="panel" aria-labelledby="wm-o">
-        <h2 id="wm-o">${partner ? `Play ${pn}` : 'Play your partner'}</h2>
-        ${partner ? `
-          <div class="choice three">
-            <button type="button" data-o="duel"><b>Duel</b><small>Same word, play whenever. Fewer guesses wins.</small></button>
-            <button type="button" data-o="live"><b>Live race</b><small>Both play now. First to solve wins.</small></button>
-            <button type="button" data-o="custom"><b>Send a word</b><small>You pick it, then watch them guess.</small></button>
-          </div>
-          <p class="small muted">Duels and races use ${p.len}-letter words. Change it under Practice.</p>`
-          : `<p class="pick-note">Link your phones from the main screen to duel, race live, and send each other words.</p><button type="button" class="btn" id="wm-link">Link with your partner</button>`}
-      </section>
-
-      <section class="panel" aria-labelledby="wm-m">
-        <h2 id="wm-m">Make a word for friends</h2>
-        <p class="pick-note">Pick any word, add a hint, and send a link. Anyone can play it, even without the app.</p>
-        <button type="button" class="btn" id="wm-make">Make a word</button>
-      </section>
-
-      <button type="button" class="tile tv-tile" id="wm-tv">
-        <span class="tile-k">TV mode</span>
-        <span class="tile-t">Race on the big screen</span>
-        <span class="tile-m">Everyone guesses the same word on their phone while the TV shows all the boards filling in (colors only, no letters). Up to 8 players.</span>
-      </button>
-
-      <section class="panel">
-        <h2>Race anyone with a code</h2>
-        <p class="pick-note">Up to 8 players race on the same word. First to solve it wins. Uses your letter count and hard mode.</p>
-        <div class="actions row"><button type="button" class="btn" id="wm-create">Make a room</button><button type="button" class="btn" id="wm-join">Join a room</button></div>
-      </section>
-
-      <section class="panel" aria-labelledby="wm-s">
-        <h2 id="wm-s">Your stats</h2>
-        <div class="facts">
-          <div class="fact"><span>Daily</span><b>${st.daily.played ? Math.round(100 * st.daily.won / st.daily.played) : 0}%</b></div>
-          <div class="fact"><span>Streak</span><b>${streak}<small class="muted" style="font-size:12px"> best ${st.daily.best}</small></b></div>
-          <div class="fact"><span>${partner ? `vs ${pn}` : 'Duels'}</span><b>${st.duel.w}–${st.duel.l}${st.duel.d ? '–' + st.duel.d : ''}</b></div>
-        </div>
-        <div class="field"><span>Daily guesses</span>${distBars(st.daily.dist, null, 6)}</div>
-      </section>
-
-      <section class="panel" aria-labelledby="wm-x">
-        <h2 id="wm-x">Options</h2>
-        <div class="setting"><label for="wm-hard"><b>Hard mode</b><small>Letters you’ve found must be used in every later guess.</small></label><span class="switch"><input type="checkbox" id="wm-hard" ${p.hard ? 'checked' : ''}><span></span></span></div>
-        <div class="setting"><label for="wm-hc"><b>High-contrast colors</b><small>Orange and blue instead of green and yellow, easier with color blindness.</small></label><span class="switch"><input type="checkbox" id="wm-hc" ${p.contrast ? 'checked' : ''}><span></span></span></div>
-      </section>`;
-
-    on(el, '#wm-daily', () => {
-      if (today && today.done) showResult({ state: W.daily(key, prefs().hard), mine: today }, 'daily', { key });
-      else playDaily();
-    });
-    on(el, '#wm-cont', () => playPractice(false));
-    on(el, '#wm-practice', () => playPractice(true));
-    $('#wm-len', el).onclick = e => {
-      const b = e.target.closest('[data-v]'); if (!b) return;
-      const q = prefs(); q.len = +b.dataset.v; savePrefs(q);
-      render(el);
-    };
-    $$('[data-o]', el).forEach(b => { b.onclick = () => {
-      const mode = b.dataset.o, q = prefs();
-      if (mode === 'custom') { makeWord(); return; }
-      api.startOnline('words', { mode, len: q.len, hard: q.hard });
-    }; });
-    $$('[data-gid]', el).forEach(b => { b.onclick = () => api.openOnline(b.dataset.gid); });
-    on(el, '#wm-link', () => api.link());
-    on(el, '#wm-make', makeWord);
-    on(el, '#wm-tv', () => api.startTv('words'));
-    on(el, '#wm-create', () => { const q = prefs(); window.BLRooms.create('words', { len: q.len, hard: q.hard }, api); });
-    on(el, '#wm-join', () => window.BLRooms.joinPrompt('', '', api));
-    $('#wm-hard', el).onchange = e => { const q = prefs(); q.hard = e.target.checked; savePrefs(q); };
-    $('#wm-hc', el).onchange = e => { const q = prefs(); q.contrast = e.target.checked; savePrefs(q); };
+      ${UI.goCard('data-a="daily"', over ? 'Today’s word: done' : going ? 'Finish today’s word' : 'Word of the day', sub, over ? 'done' : 'hot')}
+      ${prac && prac.prog && !prac.prog.done && prac.prog.guesses.length ? UI.goCard('data-a="cont"', 'Finish your practice word', `${prac.state.len} letters, ${plural(prac.prog.guesses.length, 'guess', 'guesses')} in`) : ''}
+      ${UI.goCard('data-a="make"', 'Make a word for someone', 'Pick any word and send them a link')}
+      <section class="card"><h2>Practice</h2><div id="wd-rows">${UI.rows([lenRow(p.len), hardRow(p.hard)])}</div><button type="button" class="btn go" data-a="practice">Give me a word</button></section>
+      ${st.daily.played ? `<section class="card"><h2>Your daily words</h2>
+        <div class="facts"><div class="fact"><span>Solved</span><b>${Math.round(100 * st.daily.won / st.daily.played)}%</b></div><div class="fact"><span>Days in a row</span><b>${days}</b></div><div class="fact"><span>Best run</span><b>${st.daily.best}</b></div></div>
+        ${bars(st.daily.dist)}</section>` : ''}`;
+    on(el, '[data-a=daily]', () => { UI.sfx('tap'); playDaily(); });
+    on(el, '[data-a=cont]', () => { UI.sfx('tap'); playPractice(false); });
+    on(el, '[data-a=make]', () => { UI.sfx('tap'); makeWord(); });
+    on(el, '[data-a=practice]', () => { UI.sfx('go'); playPractice(true); });
+    UI.onRows(el.querySelector('#wd-rows'), (k, v) => { UI.sfx('tap'); setPrefs({ [k]: k === 'len' ? +v : v === '1' }); });
   }
 
-  MENUS.words = {
+  window.BLMenus.words = {
     title: 'Word Duel',
-    render(el, a) { api = a; render(el); },
-    make(a) { api = a; makeWord(); },
-    openLink(code, a) { api = a; W.load().then(() => playLink(code)).catch(() => BL.toast('The word lists didn’t load. Check your connection.')); },
-    recordDuel(gid, rec, seat) {
-      const s = stats();
-      if (s.counted[gid] || rec.status !== 'over') return;
-      const st = typeof rec.state === 'string' ? JSON.parse(rec.state) : rec.state;
-      if (st.mode === 'custom') return;
-      s.counted[gid] = 1;
-      const k = rec.winner === 'draw' ? 'd' : rec.winner === seat ? 'w' : 'l';
-      s.duel[k] = (s.duel[k] || 0) + 1;
-      saveStats(s);
-    },
+    line: 'Everyone gets the same secret word. First to work it out wins.',
+    how: `<p>Type a guess. Each letter turns <b>green</b> if it’s in the right spot, <b>yellow</b> if it’s in the word but somewhere else, or <b>gray</b> if it’s not in the word at all.</p>
+      <p>You get six guesses. In a room, everyone guesses the same word at the same time, and you can see how close the others are, but not their letters.</p>`,
+    look: done => UI.lookSheet({ title: 'Letter colors', get: prefs, set: setPrefs, preview: V.preview, switches: [{ key: 'contrast', label: 'Stronger colors', hint: 'Orange and blue instead of green and yellow. Easier if you’re color blind.' }] }, done),
+    lookLabel: 'Letter colors',
+    solo,
+    openLink(code, a) { api = a; W.load().then(() => playLink(code)).catch(() => BL.toast('The words didn’t load. Check your connection.')); },
   };
 })();

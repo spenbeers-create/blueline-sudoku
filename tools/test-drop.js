@@ -1,6 +1,5 @@
-// Last Drop rules and bot checks: node tools/test-drop.js
+// Last Drop rules: node tools/test-drop.js
 const D = require('../js/games/drop.js');
-const AI = require('../js/games/drop-ai.js');
 let fails = 0;
 const ok = (c, m) => { if (!c) { fails++; console.log('  FAIL', m); } };
 const play = (s, pairs) => { for (const [a, b] of pairs) { s = D.apply(s, { pour: a }, 0); s = D.apply(s, { pour: b }, 1); } return s; };
@@ -42,39 +41,19 @@ const play = (s, pairs) => { for (const [a, b] of pairs) { s = D.apply(s, { pour
   const dry = D.apply(play(D.create(), [[200, 25], [200, 25]]), { pour: 100 }, 0);
   ok(dry.winner == null && D.canAct(dry, 1), 'the game waits for both pours before it ends');
 }
-// Bots
-function match(a, b, games) {
-  let wa = 0, wb = 0;
-  for (let g = 0; g < games; g++) {
-    let s = D.create(), n = 0;
-    while (!D.over(s)) {
-      const p = D.turn(s), mv = AI.think(s, p ? b : a);
-      if (!D.legal(s, mv, p)) { ok(false, `illegal bot move ${JSON.stringify(mv)} with ${D.leftOf(s, p)} left`); return [0, 0]; }
-      s = D.apply(s, mv, p);
-      if (++n > 60) { ok(false, 'game did not finish'); return [0, 0]; }
-    }
-    if (s.winner === 0) wa++; else if (s.winner === 1) wb++;
+// Random games always end, and never pour more than there is
+for (let g = 0; g < 500; g++) {
+  let s = D.create({ seed: 'r' + g }), n = 0;
+  while (!D.over(s) && n++ < 80) {
+    const p = D.canAct(s, 0) && (!D.canAct(s, 1) || Math.random() < 0.5) ? 0 : 1, all = D.legalMoves(s, p);
+    ok(all.every(m => D.legal(s, m, p)), 'every listed move is allowed');
+    if (!all.length) { ok(false, 'nobody can pour'); break; }
+    s = D.apply(s, all[Math.floor(Math.random() * all.length)], p);
+    ok(D.leftOf(s, 0) >= 0 && D.leftOf(s, 1) >= 0, 'bottles never go below empty');
   }
-  return [wa, wb];
-}
-{
-  const t0 = Date.now();
-  AI.think(D.create(), 3);
-  const ms = Date.now() - t0;
-  ok(ms < 4000, `Hard's first pour is worked out in time (${ms} ms)`);
-  // A locked-in pour must not change what the bot does.
-  const seq = () => { let x = 7; return () => { x = (x * 16807) % 2147483647; return x / 2147483647; }; };
-  const base = play(D.create(), [[60, 40]]);
-  for (const l of AI.LEVELS) {
-    const picks = [25, 100, 200].map(v => AI.think(D.apply(base, { pour: v }, 0), l.id, { rand: seq() }).pour);
-    ok(new Set(picks).size === 1, `${l.name} never peeks at your pour (${picks})`);
-  }
-  ok(D.legalMoves(base).every(m => D.legal(base, m, 0)), 'every listed move is allowed');
-  for (const [a, b] of [[3, 1], [2, 1], [3, 2]]) {
-    const r1 = match(a, b, 1000), r2 = match(b, a, 1000), w = r1[0] + r2[1], l = r1[1] + r2[0];
-    console.log(`  ${AI.LEVELS[a - 1].name} vs ${AI.LEVELS[b - 1].name}: ${w} won, ${l} lost, ${2000 - w - l} drawn`);
-    ok(w > l * 1.1, `${AI.LEVELS[a - 1].name} beats ${AI.LEVELS[b - 1].name}`);
-  }
+  if (!D.over(s)) { ok(false, 'game did not end'); break; }
+  const [a, b] = D.score(s);
+  ok(s.winner === (a === b ? 'draw' : a > b ? 0 : 1), 'the higher score wins');
 }
 console.log(fails ? `${fails} failure(s)` : 'All Last Drop checks passed');
 process.exit(fails ? 1 : 0);

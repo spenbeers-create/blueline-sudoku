@@ -1,221 +1,328 @@
-/* Measure Up screen: the thing you know the height of (blue) and the thing you size
-   (red) stand side by side as silhouettes on one ground line, to scale. Slide until
-   the red one looks right (or drag it, or nudge it), zoom in or out to see better,
-   then lock in. The reveal grows the real height and marks everyone's guess with a
-   dashed line and the points it got. Feet or meters, picked from your phone's region. */
+/* Measure Up's table. Two things stand side by side and start out the same size. You drag
+   the one on the right until it looks right next to the one on the left, then lock it in,
+   and it grows or shrinks to its real size next to everyone's guesses. It's all done by
+   eye: no height ever appears as a number, here or on the TV. */
 (() => {
   'use strict';
-  const V = window.BLViews, G = window.BLGames, BL = window.BL;
-  const M = () => G.measure, S = () => window.MeasureStage;
-  const esc = s => String(s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
-  const SPAN = 15;   // the slider reaches 15 times shorter or taller than the reference
-  const REF = '#6F9BFF', TGT = '#FF5A47', TGT_TEXT = '#FF8A7A';
-  const defaultUnits = () => (/^en-(US|LR|MM)/i.test(navigator.language || '') ? 'ft' : 'm');
-  const prefs = () => Object.assign({ units: defaultUnits(), sound: true }, BL.store.get('quizPrefs', {}));
-  const n1 = x => (x < 10 ? Math.round(x * 10) / 10 : Math.round(x)).toLocaleString();
-  function fmtHeight(m, units = prefs().units) {
-    if (m == null) return '–';
-    if (units === 'ft') {
-      const inches = m / 0.0254;
-      if (inches < 36) return `${n1(inches)} in`;
-      const ft = inches / 12;
-      if (ft < 10) { const f = Math.floor(ft), i = Math.round((ft - f) * 12); return i === 12 ? `${f + 1} ft` : `${f} ft ${i} in`; }
-      return `${Math.round(ft).toLocaleString()} ft`;
-    }
-    if (m < 1) return `${n1(m * 100)} cm`;
-    return `${n1(m)} m`;
-  }
-  const ease = t => 1 - Math.pow(1 - t, 3);
-  // The pair as the stage draws it: some things use a hand-drawn outline instead of their emoji.
-  const drawable = pr => ({ ref: Object.assign({}, pr.ref, { e: pr.ref.s || pr.ref.e }), tgt: Object.assign({}, pr.tgt, { e: pr.tgt.s || pr.tgt.e }) });
+  const BL = window.BL, UI = window.BLUI, G = window.BLGames.measure, ART = window.MEASURE_ART;
+  const esc = BL.esc;
+  const LIMIT = Math.log(30);           // the furthest a guess can get from the other thing
+  const PER_PX = 0.0052, FINE_PX = 0.0036;
+  const REVEAL_MS = 1500, LOOK_MS = 3400;
 
-  // Pixels per meter so the tallest height fits under the top, and each silhouette
-  // fits in its own half of the stage.
-  function fitK(stage, shapes, heights, hFrac) {
-    const gy = stage.ground(), W = stage.width();
-    let k = (gy * hFrac) / Math.max(...heights);
-    for (const o of shapes) k = Math.min(k, (W * 0.42) / (o.v * S().aspect(o.e)));
-    return k;
-  }
-
-  // The reveal: the reference, the real thing growing up from the ground (with your
-  // guess as a faint ghost behind it), and a dashed line at every player's guess.
-  function revealScene(stage, o) {
-    const p = o.p, real = o.results.real, gs = [];
-    o.players.forEach((pl, i) => { const r = o.results.guesses[i]; if (r && r.guess != null) gs.push([i, r]); });
-    const mine = o.mine >= 0 ? o.results.guesses[o.mine] : null, hasMine = !!(mine && mine.guess != null);
-    const shapes = [{ v: p.ref.v, e: p.ref.e }, { v: real, e: p.tgt.e }];
-    if (hasMine) shapes.push({ v: mine.guess, e: p.tgt.e });
-    const k = fitK(stage, shapes, [p.ref.v, real].concat(gs.map(([, r]) => r.guess)), 0.84) * (o.zoom || 1);
-    const grow = o.grow == null ? 1 : o.grow;
-    const items = [{ id: 'ref', emoji: p.ref.e, color: REF, v: p.ref.v, x: 0.28, top: fmtHeight(p.ref.v) }];
-    if (hasMine) items.push({ id: 'ghost', emoji: p.tgt.e, color: '#EEF2FA', v: mine.guess, x: 0.72, alpha: 0.18 });
-    items.push({ id: 'tgt', emoji: p.tgt.e, color: TGT, v: real * grow, x: 0.72, top: grow >= 1 ? fmtHeight(real) : '', labelColor: TGT_TEXT });
-    const lines = gs.map(([i, r]) => ({ v: r.guess, color: V.moreless.COLORS[i % 8], label: o.label(i, r), x0: 0.5, x1: 0.985 }));
-    return { k, items, lines };
+  // ------------------------------------------------------------ the scenery
+  // Where they're standing depends on how big a view you need: a table for small things,
+  // then a yard, a street, a city and the mountains. y = 400 is the ground.
+  const cloud = (x, y, s, o = 0.85) => `<path d="M${x} ${y}c-${9 * s} 0-${10 * s}-${13 * s} 0-${13 * s} 1-${11 * s} ${18 * s}-${13 * s} ${22 * s}-${3 * s} ${10 * s}-${6 * s} ${18 * s} ${3 * s} ${14 * s} ${8 * s} ${9 * s} 1 ${7 * s} ${8 * s}-1 ${8 * s}Z" fill="#fff" opacity="${o}"/>`;
+  const each = (n, fn) => Array.from({ length: n }, (_, i) => fn(i)).join('');
+  const bush = (x, r, c) => `<path d="M${x - r * 1.7} 400c-${r * 0.5}-${r * 0.9} ${r * 0.3}-${r * 1.5} ${r * 0.8}-${r * 1.2} ${r * 0.2}-${r} ${r * 1.5}-${r} ${r * 1.8} 0 ${r * 0.9}-${r * 0.4} ${r * 1.4} ${r * 0.4} ${r * 0.8} ${r * 1.2}Z" fill="${c}"/>`;
+  const home = (x, w, h, c, roof) => `<path d="M${x} 400v-${h}h${w}v${h}Z" fill="${c}"/><path d="M${x - 5} ${400 - h}l${w / 2 + 5}-${w * 0.42} ${w / 2 + 5} ${w * 0.42}Z" fill="${roof}"/><path d="M${x + w * 0.2} ${400 - h * 0.72}h${w * 0.2}v${h * 0.26}h-${w * 0.2}ZM${x + w * 0.6} ${400 - h * 0.72}h${w * 0.2}v${h * 0.26}h-${w * 0.2}ZM${x + w * 0.4} 400v-${h * 0.36}h${w * 0.22}v${h * 0.36}Z" fill="#fff" opacity=".6"/>`;
+  const block = (x, w, h, c) => `<rect x="${x}" y="${400 - h}" width="${w}" height="${h}" fill="${c}"/>`;
+  const SCENES = [
+    { to: 0.9, sky: '#F9DFB4', ground: '#B96F42', lip: '#D58C5B',
+      art: `${each(14, i => `<rect x="${i * 32 - 20}" width="16" height="400" fill="#FFE9C6"/>`)}
+        <rect x="232" y="196" width="104" height="122" rx="6" fill="#FFF7E6"/><rect x="241" y="205" width="86" height="104" fill="#A9DDF3"/><path d="M241 288c20-16 42-12 86 2v19h-86Z" fill="#8CCB84"/>${cloud(262, 244, 1.1)}<path d="M284 205v104M241 257h86" stroke="#FFF7E6" stroke-width="6"/>
+        <rect x="82" y="224" width="58" height="70" rx="4" fill="#E9B974"/><rect x="89" y="231" width="44" height="56" fill="#FFF7E6"/><circle cx="111" cy="256" r="12" fill="#F2A65E"/>` },
+    { to: 8, sky: '#8ED7F7', ground: '#56AE5C', lip: '#74C678',
+      art: `<circle cx="306" cy="196" r="24" fill="#FFD75E"/>${cloud(96, 214, 1.5)}${cloud(220, 158, 1.2, 0.7)}${cloud(30, 120, 1.7, 0.7)}${cloud(322, 96, 1.6, 0.7)}
+        <path d="M-10 400v-46c60-30 120-34 190-14s150 14 230-18v78Z" fill="#9BD98E"/>${bush(62, 30, '#6FBF6C')}${bush(346, 36, '#6FBF6C')}
+        <path d="M-10 362h420v9H-10ZM-10 383h420v9H-10Z" fill="#F3E3C3"/>${each(17, i => `<path d="M${i * 26 - 14} 400v-46l7-8 7 8v46Z" fill="#FFF6E2"/>`)}` },
+    { to: 80, sky: '#86D2F6', ground: '#5BAE5F', lip: '#79C57C',
+      art: `<circle cx="96" cy="180" r="22" fill="#FFD75E"/>${cloud(240, 206, 1.6)}${cloud(130, 128, 1.3, 0.7)}${cloud(330, 110, 1.4, 0.7)}
+        <path d="M-10 400v-64c70-34 130-20 200-2s140-22 220-20v86Z" fill="#A6DDA0"/>
+        ${home(24, 44, 34, '#F6D9A8', '#D9825F')}${home(92, 38, 30, '#CDE4F2', '#7F9CC6')}${home(262, 42, 33, '#F7C9B2', '#B4675A')}${home(328, 46, 36, '#EFE0F2', '#9C86BE')}
+        ${[80, 146, 172, 236, 318, 384].map((x, i) => `<path d="M${x - 1.5} 400v-14h3v14Z" fill="#94694A"/><circle cx="${x}" cy="${381 - (i % 2) * 5}" r="${10 + (i % 3) * 2}" fill="${i % 2 ? '#5FB467' : '#74C476'}"/>`).join('')}` },
+    { to: 1100, sky: '#7ACBF2', ground: '#4DA55B', lip: '#6BBE74',
+      art: `${cloud(80, 176, 1.5)}${cloud(268, 138, 1.7)}${cloud(330, 232, 1.1, 0.7)}${cloud(150, 86, 1.3, 0.7)}
+        ${[[0, 30, 40], [26, 24, 66], [54, 20, 48], [78, 28, 84], [110, 22, 58], [136, 26, 96], [166, 20, 62], [190, 30, 76], [224, 22, 52], [250, 28, 90], [282, 20, 60], [306, 26, 78], [336, 24, 48], [364, 40, 68]].map(([x, w, h]) => block(x, w, h, '#A6DAF3')).join('')}
+        ${[[12, 26, 26], [44, 20, 40], [70, 24, 30], [100, 30, 48], [138, 22, 34], [168, 28, 44], [204, 22, 28], [234, 30, 46], [272, 24, 32], [300, 22, 42], [330, 30, 30], [366, 30, 40]].map(([x, w, h]) => block(x, w, h, '#8CCBEC')).join('')}
+        <path d="M-10 400v-12c80-12 160 4 240-4s120-8 180-2v18Z" fill="#7CCB7E"/>` },
+    { to: Infinity, sky: '#4F86CC', ground: '#3F8A63', lip: '#5AA67B',
+      art: `<defs><linearGradient id="mu-hi" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1D3C86"/><stop offset=".55" stop-color="#4F86CC"/><stop offset="1" stop-color="#A9D6F2"/></linearGradient></defs><rect width="400" height="400" fill="url(#mu-hi)"/>
+        <g fill="#fff">${[[40, 40], [92, 84], [150, 30], [206, 70], [262, 36], [318, 80], [366, 44], [120, 130], [290, 128], [58, 150]].map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="${1.2 + (i % 3) * 0.6}" opacity=".8"/>`).join('')}</g>
+        <path d="M-10 400V330l46-40 34 28 52-62 48 52 40-30 62 58 44-44 54 42 50-24v90Z" fill="#7FA8D8"/><path d="M122 256l16 17-13 8-10-8-13 7ZM36 290l14 11-12 7-12-6-10 5Z" fill="#DCEBF8"/>
+        ${cloud(60, 372, 2.2, 0.9)}${cloud(236, 366, 2.6, 0.9)}${cloud(330, 384, 2, 0.9)}` },
+  ];
+  // How many meters tall the view is decides the scene. Within a scene, the background
+  // grows a little as you zoom in.
+  function sceneOf(h) {
+    if (!(h > 0) || !isFinite(h)) h = 2;
+    const i = SCENES.findIndex(x => h < x.to), lo = i ? SCENES[i - 1].to : 0.02, hi = isFinite(SCENES[i].to) ? SCENES[i].to : 12000;
+    return { i, zoom: 1.35 - 0.35 * Math.min(1, Math.max(0, Math.log(h / lo) / Math.log(hi / lo))) };
   }
 
-  const ZOOM_SVG = (plus) => `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M7.5 10.5h6${plus ? 'M10.5 7.5v6' : ''}M15.5 15.5L20 20"/></svg>`;
+  const svg = id => `<svg viewBox="0 0 ${ART[id][0]} 100" preserveAspectRatio="none" aria-hidden="true">${ART[id][1]}</svg>`;
+  const cap = t => t[0].toUpperCase() + t.slice(1);
+  // How good a guess was, in words. off: over 0 is too big.
+  function verdict(off) {
+    const a = Math.abs(off), dir = off > 0 ? 'big' : 'small';
+    return a < 0.05 ? 'Spot on!' : a < 0.16 ? 'So close!' : a < 0.45 ? `A bit too ${dir}` : a < 1 ? `Too ${dir}` : `Way too ${dir}`;
+  }
+  // For screen readers, how the thing you're sizing compares right now.
+  function inWords(x) {
+    const a = Math.abs(x), way = x > 0 ? 'taller' : 'shorter';
+    return a < 0.04 ? 'The same height' : a < 0.3 ? `A bit ${way}` : a < 0.6 ? `Clearly ${way}` : a < 0.9 ? (x > 0 ? 'About twice as tall' : 'About half as tall') : a < 1.6 ? `Much ${way}` : `Many times ${way}`;
+  }
+  const smooth = t => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 
-  V.measure = {
-    fmtHeight, prefs, fitK, revealScene, drawable, REF, TGT, ease, ZOOM_SVG,
+  window.BLViews.measure = {
     mount(el, ctx) {
+      const tv = ctx.mode === 'tv';
       el.innerHTML = `
-        <div class="mu">
-          <div class="ml-top"><div class="ml-players mu-players"></div><div class="ml-clock" hidden><i></i></div></div>
-          <p class="mu-q"></p>
+        <div class="mu${tv ? ' tv' : ''}">
+          <div class="mu-sky" aria-hidden="true">${SCENES.map(x => `<div class="mu-bg" style="background:${x.sky}"><svg viewBox="0 0 400 400" preserveAspectRatio="xMidYMax slice">${x.art}</svg><i style="background:${x.ground};border-color:${x.lip}"></i></div>`).join('')}</div>
+          <div class="mu-hud"><div class="tbar" hidden><i></i></div><div class="mu-people"></div><p class="mu-say" role="status"></p></div>
           <div class="mu-stage">
-            <canvas class="mu-canvas" role="img" aria-label="The two things side by side, to scale"></canvas>
-            <div class="mu-zoom"><button type="button" data-z="in" aria-label="Zoom in">${ZOOM_SVG(true)}</button><button type="button" data-z="out" aria-label="Zoom out">${ZOOM_SVG(false)}</button></div>
+            <div class="mu-thing ref"></div><div class="mu-thing ghost" hidden></div><div class="mu-thing tgt"></div>
+            <span class="mu-grip" aria-hidden="true" hidden><svg viewBox="0 0 24 24"><path d="M12 3v18M7 8l5-5 5 5M7 16l5 5 5-5"/></svg></span>
+            <i class="mu-top" hidden></i><div class="mu-line" hidden></div>
           </div>
-          <div class="mu-input">
-            <input type="range" class="mu-slider" min="-1" max="1" step="0.001" value="0" aria-label="Your guess">
-            <div class="mu-fine"><button type="button" class="btn" data-n="-1" aria-label="A bit shorter">−</button><b class="mu-val"></b><button type="button" class="btn" data-n="1" aria-label="A bit taller">+</button></div>
-            <button type="button" class="btn primary big mu-lock">Lock in</button>
+          <div class="mu-ground">
+            <div class="mu-plates"><p></p><p></p></div>
+            ${tv ? '' : `<div class="mu-ctl">
+              <div class="mu-dial" role="slider" tabindex="0" aria-label="How big it is" aria-valuemin="-100" aria-valuemax="100" aria-valuenow="0"><i></i><b></b></div>
+              <button type="button" class="btn go big mu-lock">Lock it in</button>
+            </div>`}
           </div>
-          <p class="ml-note mu-note" aria-live="polite"></p>
         </div>`;
-      const root = el.querySelector('.mu'), q = s => el.querySelector(s), slider = q('.mu-slider');
-      const canvas = q('.mu-canvas'), stage = S().create(canvas);
-      let snap = null, sent = { k: '' }, x = 0, xRound = '', seenEv = -1, lastTick = 0, lastReady = '';
-      let zoom = 1, zoomFor = '', k = 1, drag = null, growFor = '', growT0 = 0, raf = 0;
+      const q = s => el.querySelector(s), root = q('.mu'), stage = q('.mu-stage'), dial = q('.mu-dial'), lock = q('.mu-lock');
+      const refBox = q('.mu-thing.ref'), tgtBox = q('.mu-thing.tgt'), ghost = q('.mu-thing.ghost'), grip = q('.mu-grip');
+      const bgs = Array.from(el.querySelectorAll('.mu-bg'));
+      let snap = null, key = '', x = 0, open = false, raf = 0, show = null, holdTill = 0, scene = -1, touched = false, drag = null;
       const me = () => snap.viewer;
-      const pair = () => M().current(snap.state);
-      const guess = () => pair().ref.v * Math.pow(SPAN, x);
-      const showsReveal = s => (s.phase === 'reveal' || s.winner != null) && !!s.results;
-      const canSize = () => !!snap && snap.canAct && snap.state.started && snap.state.winner == null && snap.state.phase === 'ask'
-        && ctx.now() >= snap.state.askedAt && snap.state.answers[String(me())] == null;
+      const pair = () => G.current(snap.state);
+      const locked = () => !tv && snap.state.answers[String(me())] != null;
+      const canSize = () => !!snap && snap.canAct && open && snap.state.phase === 'ask' && !locked();
+      const hush = () => tv ? false : ctx.quiet();
 
-      slider.addEventListener('input', () => { x = +slider.value; paint(); });
-      q('.mu-fine').addEventListener('click', e => {
-        const b = e.target.closest('[data-n]'); if (!b) return;
-        x = Math.max(-1, Math.min(1, x + (+b.dataset.n) * Math.log(1.03) / Math.log(SPAN)));
-        slider.value = x; paint();
-      });
-      q('.mu-lock').addEventListener('click', () => {
-        if (!snap || !snap.canAct || ctx.now() < snap.state.askedAt) return;
-        V.moreless.sound('lock');
-        BL.buzz && BL.buzz(10);
-        ctx.send({ answer: Math.round(guess() * 10000) / 10000, round: snap.state.round, at: ctx.now() });
-      });
-      // Zoom the whole view in or out, both things together.
-      q('.mu-zoom').addEventListener('click', e => {
-        const b = e.target.closest('[data-z]'); if (!b) return;
-        zoom = Math.max(0.1, Math.min(20, zoom * (b.dataset.z === 'in' ? 1.4 : 1 / 1.4)));
-        drawStage();
-      });
-      // Or drag the red one up and down (anywhere on the right half). The scale holds
-      // still while you drag, and catches up when you let go.
-      const setFromY = y => {
-        const h = Math.max(3, stage.ground() - y);
-        x = Math.max(-1, Math.min(1, Math.log(h / k / pair().ref.v) / Math.log(SPAN)));
-        slider.value = x; paint();
-      };
-      canvas.addEventListener('pointerdown', e => {
-        if (!canSize()) return;
-        const r = canvas.getBoundingClientRect();
-        if (e.clientX - r.left < r.width * 0.45) return;
-        drag = { id: e.pointerId, k };
-        try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* fine */ }
-        e.preventDefault();
-        setFromY(e.clientY - r.top);
-      });
-      canvas.addEventListener('pointermove', e => {
-        if (!drag || e.pointerId !== drag.id) return;
-        setFromY(e.clientY - canvas.getBoundingClientRect().top);
-      });
-      const endDrag = e => { if (!drag || e.pointerId !== drag.id) return; drag = null; drawStage(); };
-      canvas.addEventListener('pointerup', endDrag);
-      canvas.addEventListener('pointercancel', endDrag);
-      const ro = new ResizeObserver(() => { stage.size(); drawStage(); });
-      ro.observe(canvas);
-
-      const tick = setInterval(() => {
-        if (!snap) return;
-        const s = snap.state, now = ctx.now();
-        V.moreless.quizTick(s, now, mv => ctx.send(mv), sent);
-        const ready = `${s.round}:${now >= s.askedAt}`;
-        if (ready !== lastReady) { lastReady = ready; paint(); }
-        const clock = q('.ml-clock');
-        if (s.time && s.phase === 'ask' && s.winner == null) {
-          const left = Math.max(0, s.deadline - now);
-          clock.hidden = false;
-          clock.querySelector('i').style.width = Math.min(100, (100 * left) / s.time) + '%';
-          clock.classList.toggle('low', left < 5000);
-          if (left < 5000 && left > 0 && now - lastTick > 1000 && snap.canAct) { lastTick = now; V.moreless.sound('tick'); }
-        } else clock.hidden = true;
-      }, 200);
-
-      function drawStage() {
-        cancelAnimationFrame(raf); raf = 0;
-        if (!snap) return;
-        if (!stage.width()) stage.size();
-        if (!stage.width() || !stage.height()) return;
-        const s = snap.state, p = drawable(pair()), gy = stage.ground();
-        canvas.classList.toggle('drag', canSize());
-        if (showsReveal(s)) {
-          const gk = `${s.seed}:${s.round}`;
-          if (growFor !== gk) { growFor = gk; growT0 = performance.now(); }
-          const t = Math.min(1, (performance.now() - growT0) / 900), many = s.players.length > 1;
-          const sc = revealScene(stage, {
-            p, results: s.results, players: s.players, mine: me(), zoom, grow: ease(t),
-            label: (i, r) => `${many ? (i === me() ? 'You' : ctx.names[i] || s.players[i].name) : 'You'} ${fmtHeight(r.guess)} +${r.pts}${r.closest ? ' ★' : ''}`,
-          });
-          k = sc.k;
-          stage.draw(sc);
-          if (t < 1) raf = requestAnimationFrame(drawStage);
-          return;
+      // ------------------------------------------------------------ drawing
+      // Puts everything where it goes for a target g meters tall. mix: 0 is the view you
+      // guess in, 1 is the view for the reveal, which makes room for the guesses.
+      function camera(g, mix) {
+        const W = stage.clientWidth, S = Math.max(60, stage.clientHeight - q('.mu-hud').offsetHeight + 6), p = pair();
+        const wr = ART[p.ref.id][0] / 100, wt = ART[p.tgt.id][0] / 100, ref = p.ref.v, room = Math.min(W, S * 1.7);
+        const start = tv ? 0.56 : 0.46;
+        const tall = Math.min(0.84 * S / Math.max(ref, g), Math.max(start * S / ref, 0.1 * S / g));
+        const line = 62 * mix, k = Math.min(tall, (room - 40 - line) / (ref * wr + g * wt));
+        const a = ref * wr * k, b = g * wt * k, left = (W - room) / 2;
+        const cr = Math.max(left + 8 + a / 2, left + room * 0.26), ct = Math.min(left + room - 8 - line - b / 2, Math.max(left + room * (0.72 - 0.06 * mix), cr + a / 2 + 14 + b / 2));
+        return { W, S, k, cr, ct, wr, wt, ref, lx: left + room - 30 };
+      }
+      function put(box, cx, w, h) {
+        box.style.width = `${w}px`;
+        box.style.height = `${h}px`;
+        box.style.transform = `translateX(${cx - w / 2}px)`;
+      }
+      function draw(g, cam) {
+        const { k, cr, ct, wr, wt, ref, S } = cam;
+        put(refBox, cr, ref * wr * k, ref * k);
+        put(tgtBox, ct, g * wt * k, g * k);
+        grip.style.transform = `translate(${ct}px, ${-g * k}px)`;
+        names(cam);
+        const sc = sceneOf(S / k);
+        if (sc.i !== scene) { scene = sc.i; bgs.forEach((b, i) => b.classList.toggle('on', i === scene)); }
+        bgs[scene].firstElementChild.style.transform = `scale(${sc.zoom.toFixed(3)})`;
+      }
+      // Their names go right underneath, kept on the screen and off each other.
+      let nameW = null;
+      function names({ W, cr, ct }) {
+        const p = el.querySelectorAll('.mu-plates p');
+        if (!nameW) nameW = [p[0].offsetWidth / 2, p[1].offsetWidth / 2];
+        const [a, b] = nameW, gap = a + b + 8;
+        let l = Math.max(8 + a, Math.min(W - 8 - a, cr)), r = Math.max(8 + b, Math.min(W - 8 - b, ct));
+        if (r - l < gap) {
+          const mid = (l * b + r * a) / (a + b);
+          l = Math.max(8 + a, mid - gap / 2);
+          r = l + gap;
+          if (r > W - 8 - b) { r = W - 8 - b; l = r - gap; }
         }
-        const mineAns = s.answers[String(me())], g = mineAns != null ? mineAns : guess();
-        if (drag) k = drag.k;
-        else {
-          // The reference stands a bit under half height; if your guess outgrows the
-          // stage, the view zooms out by itself.
-          k = Math.min((gy * 0.42) / p.ref.v, fitK(stage, [{ v: p.ref.v, e: p.ref.e }, { v: g, e: p.tgt.e }], [p.ref.v, g], 0.9)) * zoom;
+        p[0].style.left = `${l}px`;
+        p[1].style.left = `${r}px`;
+      }
+      function paintSize() {
+        if (!snap || !stage.clientWidth || show) return;
+        const mine = snap.state.answers[String(me())], g = mine != null ? mine : pair().ref.v * Math.exp(x);
+        draw(g, camera(g, 0));
+        if (dial) {
+          dial.firstElementChild.style.backgroundPositionX = `calc(50% + ${(x / FINE_PX).toFixed(1)}px)`;
+          dial.setAttribute('aria-valuenow', String(Math.round(100 * x / LIMIT)));
+          dial.setAttribute('aria-valuetext', inWords(x));
         }
-        stage.draw({ k, items: [
-          { id: 'ref', emoji: p.ref.e, color: REF, v: p.ref.v, x: 0.28, top: fmtHeight(p.ref.v) },
-          { id: 'tgt', emoji: p.tgt.e, color: TGT, v: g, x: 0.72, top: fmtHeight(g), labelColor: TGT_TEXT, handle: canSize() },
-        ] });
+      }
+      // On the TV it slowly swells and shrinks while everyone's deciding.
+      function breathe() {
+        cancelAnimationFrame(raf);
+        if (!snap || show || snap.state.phase !== 'ask') return;
+        x = UI.calm() ? 0 : 0.3 * Math.sin(ctx.now() / 1300);
+        paintSize();
+        raf = requestAnimationFrame(breathe);
+      }
+
+      // --------------------------------------------------------- the reveal
+      function reveal(fresh) {
+        const s = snap.state, p = pair(), real = p.tgt.v, res = s.results.guesses, mine = !tv && res[me()] && res[me()].guess;
+        const from = mine || p.ref.v * Math.exp(tv ? x : 0), quick = !fresh || UI.calm() || document.hidden;
+        show = { key };
+        cancelAnimationFrame(raf);
+        grip.hidden = true;
+        ghost.innerHTML = mine ? svg(p.tgt.id) : '';
+        ghost.hidden = !mine;
+        ghost.classList.toggle('front', !!mine && mine < real);
+        const a = camera(from, 0), step = t => {
+          const e = smooth(t), g = Math.exp(Math.log(from) + (Math.log(real) - Math.log(from)) * e), z = camera(real, 1);
+          const cam = Object.assign({}, z, { k: Math.exp(Math.log(a.k) + (Math.log(z.k) - Math.log(a.k)) * e), cr: a.cr + (z.cr - a.cr) * e, ct: a.ct + (z.ct - a.ct) * e });
+          draw(g, cam);
+          if (mine) put(ghost, cam.ct, mine * cam.wt * cam.k, mine * cam.k);
+          return cam;
+        };
+        const end = () => { if (show && show.key === key) { show.at = step(1); guesses(show.at); say(); peopleRow(); } };
+        if (quick) { end(); return; }
+        if (!hush()) UI.sfx('grow');
+        const t0 = performance.now();
+        const go = now => {
+          if (!show || show.key !== key || show.at) return;
+          const t = Math.min(1, (now - t0) / REVEAL_MS);
+          if (t < 1) { step(t); raf = requestAnimationFrame(go); } else land();
+        };
+        const land = () => {
+          if (!show || show.key !== key || show.at) return;
+          end();
+          const r = res[me()], good = tv || (r && r.pts >= 60);
+          if (!hush()) UI.sfx(good ? 'good' : 'bad');
+        };
+        raf = requestAnimationFrame(go);
+        setTimeout(land, REVEAL_MS + 250);          // in case the screen stopped drawing
+      }
+      // Everyone's guess, as their piece on a line beside the real thing.
+      function guesses(cam) {
+        const s = snap.state, box = q('.mu-line'), top = q('.mu-top'), real = pair().tgt.v * cam.k, size = tv ? Math.max(40, cam.S * 0.075) : 34;
+        const list = s.players.map((_, i) => ({ i, g: s.results.guesses[i].guess })).filter(o => o.g != null)
+          .map(o => { const y = o.g * cam.k, max = cam.S - size * 0.4; return { i: o.i, y: Math.min(y, max), up: y > max }; }).sort((a, b) => a.y - b.y);
+        // Guesses at nearly the same height sit side by side.
+        const lanes = [];
+        list.forEach(o => { let n = 0; while (lanes[n] != null && o.y - lanes[n] < size * 0.94) n++; lanes[n] = o.y; o.lane = n; });
+        box.style.left = `${cam.lx}px`;
+        box.style.setProperty('--size', `${size}px`);
+        box.innerHTML = `<i style="height:${cam.S}px"></i>${list.map((o, n) => `<span class="${o.i === me() ? 'me' : ''}" style="bottom:${o.y - size / 2}px;right:${o.lane * size * 0.9 - size / 2}px;--n:${n}">${UI.piece(ctx.pieces[o.i], ctx.names[o.i])}${o.up ? '<em></em>' : ''}</span>`).join('')}`;
+        box.hidden = false;
+        top.style.bottom = `${real}px`;
+        top.style.left = `${cam.ct}px`;
+        top.style.width = `${Math.max(0, cam.lx - cam.ct)}px`;
+        top.hidden = false;
+      }
+
+      // ---------------------------------------------------- what's going on
+      function say() {
+        const s = snap.state, box = q('.mu-say'), many = s.players.length > 1, done = show && show.at;
+        let html = '';
+        if (done) {
+          const res = s.results.guesses, r = res[me()];
+          if (tv) {
+            const best = s.players.map((_, i) => i).filter(i => res[i].closest || (s.players.length === 1 && res[i].guess != null));
+            const top = best.length ? res[best[0]] : null;
+            html = !top ? '<b>Nobody guessed</b>' : many ? `<b>${best.map(i => esc(ctx.names[i])).join(' and ')} ${top.err < 0.05 ? 'nailed it!' : best.length > 1 ? 'were closest' : 'was closest'}</b>` : `<b>${verdict(Math.log(top.guess / s.results.real))}</b>`;
+          } else if (r && r.guess != null) {
+            const off = Math.log(r.guess / s.results.real);
+            html = `<b>${verdict(off)}</b><span>${r.pts ? `+${r.pts} points` : 'No points'}${r.closest && many ? ', and the closest guess' : ''}</span>`;
+          } else html = '<b>Too slow</b><span>No guess, no points</span>';
+        } else if (show) html = '<b>Let’s see…</b>';
+        else if (!s.started || !open) html = '<b>Get ready</b>';
+        else if (tv) html = `<b>How big is ${esc(pair().tgt.t)}?</b><span>Size it up on your phone</span>`;
+        else if (locked()) html = `<b>Locked in</b>${many ? '<span>Waiting for the others</span>' : ''}`;
+        else html = `<b>How big is ${esc(pair().tgt.t)}?</b>${touched ? '' : '<span>Drag it up or down</span>'}`;
+        if (box.dataset.html !== html) { box.innerHTML = html; box.dataset.html = html; box.classList.toggle('big', !!done); }
+      }
+      function peopleRow() {
+        const s = snap.state, done = show && show.at, many = s.players.length > 1;
+        const box = q('.mu-people');
+        box.hidden = !many && !tv;
+        UI.people(box, s.players.map((p, i) => {
+          const r = done && s.results.guesses[i], before = s.results && !done ? p.score - s.results.guesses[i].pts : p.score;
+          return { piece: ctx.pieces[i], name: ctx.names[i] || p.name, me: many && i === me(), note: r ? `<b>+${r.pts}</b>` : String(before), mark: r ? (r.closest ? 'ok' : '') : !show && String(i) in s.answers ? 'in' : '' };
+        }));
       }
 
       function paint() {
-        if (!snap) return;
-        const s = snap.state, p = pair(), reveal = s.phase === 'reveal' || s.winner != null, many = s.players.length > 1;
-        const key = `${s.seed}:${s.round}`;
-        if (xRound !== key) { xRound = key; x = 0; slider.value = 0; }
-        if (zoomFor !== `${key}:${reveal}`) { zoomFor = `${key}:${reveal}`; zoom = 1; }
-        const mineAns = s.answers[String(me())];
-        q('.mu-q').innerHTML = `${esc(p.ref.e)} <b class="ref">${esc(p.ref.t)}</b> is <b>${esc(fmtHeight(p.ref.v))}</b> tall.<br>How tall is ${esc(p.tgt.e)} <b class="tgt">${esc(p.tgt.t)}</b>?`;
-        drawStage();
-        q('.mu-val').textContent = fmtHeight(mineAns != null ? mineAns : guess());
-        const inputOn = snap.canAct && s.started && ctx.now() >= s.askedAt;
-        q('.mu-input').hidden = !s.started || s.winner != null || reveal || mineAns != null;
-        slider.disabled = !inputOn;
-        q('.mu-lock').disabled = !inputOn;
-        // players
-        q('.mu-players').innerHTML = s.players.map((pl, i) => {
-          const r = reveal && s.results ? s.results.guesses[i] : null;
-          const tag = r ? (r.guess == null ? 'no guess' : `+${r.pts}${r.closest ? ' closest' : ''}`) : String(i) in s.answers ? 'Locked in' : s.phase === 'ask' ? 'Thinking…' : '';
-          return `<span class="ml-p${i === me() && many ? ' me' : ''}${r && r.closest ? ' ok' : ''}" style="--c:${V.moreless.COLORS[i % 8]}"><b>${esc(many ? (ctx.names[i] || pl.name) : 'You')}${i === me() && many ? ' (you)' : ''}</b><em class="pts">${pl.score}</em><small>${esc(tag)}</small></span>`;
-        }).join('');
-        let note = '';
-        if (s.winner != null) note = '';
-        else if (!s.started || ctx.now() < s.askedAt) note = `Round ${s.round} of ${s.rounds}. Get ready…`;
-        else if (reveal && s.results) { const r = s.results.guesses[me()]; note = r && r.guess != null ? `It’s ${fmtHeight(s.results.real)}. You get ${r.pts} point${r.pts === 1 ? '' : 's'}${r.closest ? ', closest of all!' : '.'}` : `It’s ${fmtHeight(s.results.real)}. No guess, no points.`; }
-        else if (mineAns != null) note = many ? 'Locked in. Waiting for the others…' : '';
-        else note = `Round ${s.round} of ${s.rounds}. Slide, or drag the red one, until it looks right.`;
-        q('.mu-note').textContent = note;
-        root.classList.toggle('revealing', reveal);
-        if (seenEv >= 0 && s.ev !== seenEv && s.phase === 'reveal' && s.results) { const r = s.results.guesses[me()]; V.moreless.sound(r && r.pts >= 60 ? 'right' : 'wrong'); }
-        seenEv = s.ev;
+        const s = snap.state, k = `${s.seed}:${s.round}`, p = pair(), first = key === '';
+        if (key !== k) {
+          key = k; x = 0; show = null; touched = touched && s.round > 1;
+          refBox.innerHTML = svg(p.ref.id);
+          tgtBox.innerHTML = svg(p.tgt.id);
+          const plates = el.querySelectorAll('.mu-plates p');
+          plates[0].textContent = cap(p.ref.t);
+          plates[1].textContent = cap(p.tgt.t);
+          nameW = null;
+          ghost.hidden = true; q('.mu-line').hidden = true; q('.mu-top').hidden = true;
+          tgtBox.classList.remove('in'); void tgtBox.offsetWidth; tgtBox.classList.add('in');
+        }
+        if ((s.phase === 'reveal' || s.winner != null) && s.results) {
+          if (!show) {
+            if (s.winner != null && !first) { holdTill = Date.now() + REVEAL_MS + LOOK_MS; setTimeout(() => { if (snap) ctx.redraw(); }, REVEAL_MS + LOOK_MS + 60); }
+            reveal(!first);
+          }
+        } else if (tv) breathe();
+        else paintSize();
+        root.classList.toggle('asking', canSize());
+        root.classList.toggle('locked', locked() && !show);
+        grip.hidden = !canSize();
+        if (lock) {
+          lock.disabled = !canSize();
+          q('.mu-ctl').classList.toggle('off', !canSize());
+          lock.textContent = locked() || show ? 'Locked in' : 'Lock it in';
+        }
+        say();
+        peopleRow();
       }
-      const onPrefs = () => paint();
-      document.addEventListener('bl:quizprefs', onPrefs);
+
+      // -------------------------------------------------------- sizing it up
+      const setX = v => {
+        x = Math.max(-LIMIT, Math.min(LIMIT, v));
+        if (!touched) { touched = true; say(); }
+        paintSize();
+      };
+      function dragging(box, along, per) {
+        box.addEventListener('pointerdown', e => {
+          if (!canSize() || drag) return;
+          drag = { id: e.pointerId, from: along(e), x };
+          try { box.setPointerCapture(e.pointerId); } catch (er) { /* fine */ }
+          root.classList.add('dragging');
+        });
+        box.addEventListener('pointermove', e => { if (drag && e.pointerId === drag.id && canSize()) setX(drag.x + (along(e) - drag.from) * per); });
+        const stop = e => { if (drag && e.pointerId === drag.id) { drag = null; root.classList.remove('dragging'); } };
+        box.addEventListener('pointerup', stop);
+        box.addEventListener('pointercancel', stop);
+      }
+      if (!tv) {
+        dragging(stage, e => -e.clientY, PER_PX);
+        dragging(dial, e => e.clientX, FINE_PX);
+        stage.addEventListener('wheel', e => { if (canSize()) { e.preventDefault(); setX(x - e.deltaY * 0.0016); } }, { passive: false });
+        dial.addEventListener('keydown', e => {
+          const d = { ArrowUp: 0.05, ArrowRight: 0.05, ArrowDown: -0.05, ArrowLeft: -0.05, PageUp: 0.3, PageDown: -0.3 }[e.key];
+          if (d && canSize()) { e.preventDefault(); setX(x + d); }
+        });
+        lock.addEventListener('click', () => {
+          if (!canSize()) return;
+          UI.sfx('lock');
+          BL.buzz(12);
+          ctx.send({ answer: +(pair().ref.v * Math.exp(x)).toPrecision(6), round: snap.state.round, at: ctx.now() });
+        });
+      }
+      const unfit = UI.fit(root, () => {
+        root.style.setProperty('--gy', `${q('.mu-ground').offsetHeight}px`);
+        nameW = null;
+        if (!snap) return;
+        if (show && show.at) { show = null; reveal(false); } else if (!show) paintSize();
+      });
+      const stop = UI.roundClock(ctx, () => snap && snap.state, ({ open: o, left }) => {
+        UI.timeBar(q('.tbar'), left, snap.state.time, hush() || (!tv && !canSize()));
+        if (o !== open) { open = o; if (o && !hush()) UI.sfx('sweep'); paint(); }
+      });
+
       return {
+        holdMs: REVEAL_MS + LOOK_MS,
+        holdResult: () => Date.now() < holdTill,
         render(sn) { snap = sn; paint(); },
-        refresh() { stage.size(); paint(); },
-        destroy() { clearInterval(tick); cancelAnimationFrame(raf); ro.disconnect(); document.removeEventListener('bl:quizprefs', onPrefs); },
+        destroy() { snap = null; stop(); unfit(); cancelAnimationFrame(raf); },
       };
     },
   };

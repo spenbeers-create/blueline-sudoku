@@ -2,7 +2,7 @@
 const fs = require('fs');
 const path = require('path');
 const fuse = require('../js/games/fuse.js');
-const words = fs.readFileSync(path.join(__dirname, '..', 'data', 'dictionary.txt'), 'utf8').split('\n').filter(Boolean);
+const words = fs.readFileSync(path.join(__dirname, '..', 'data', 'dictionary.txt'), 'utf8').split(/\r?\n/).filter(Boolean);
 fuse.setDictionary(words);
 let fails = 0;
 const ok = (c, m) => { if (!c) { fails++; console.log('  FAIL', m); } };
@@ -105,17 +105,45 @@ ok(thin.length === 0, 'thin prompts: ' + thin.slice(0, 5).join(','));
   g = fuse.apply(g, { boom: true, round: g.round, at: g.fuseEnd }, 0);
   ok(g.winner === 'done', 'solo: game over when lives run out');
 }
-// Bots find real words that fit.
+// Leaving: they're out straight away, and the game never waits for them.
 {
-  let r = 1; const rand = () => { r = (r * 16807) % 2147483647; return r / 2147483647; };
-  let g = fuse.create({ seed: 'bot', difficulty: 'hard' });
-  let good = 0;
-  for (let i = 0; i < 40; i++) {
-    g.prompt = fuse.promptFor('bot', i + 20, 'hard');
-    const w = fuse.botWord(g, rand);
-    if (w && w.includes(g.prompt) && fuse.problem(g, w) === '') good++;
+  const three = v => { const g = fuse.create({ seed: 'gone' + v, variant: v, players: [{ name: 'A' }, { name: 'B' }, { name: 'C' }], lives: 2, longLife: false }); return fuse.apply(g, { start: true, at: 0 }, 0); };
+  let g = three('pass');
+  const p0 = g.prompt, left = g.fuseEnd - 50;
+  g = fuse.apply(g, { gone: true, at: left }, 0);
+  ok(g.players[0].lives === 0 && g.turn === 1 && g.prompt !== p0, 'whoever had the fuse leaves: it moves on with new letters');
+  ok(g.fuseEnd >= left + fuse.GRACE, 'and the next player gets time to think');
+  ok(!fuse.legal(g, { gone: true, at: left }, 0), 'you can only leave once');
+  const turn = g.turn, fuseEnd = g.fuseEnd;
+  g = fuse.apply(g, { gone: true, at: left + 10 }, 2);
+  ok(fuse.over(g) && g.winner === 1, 'one player left wins');
+  let h = three('pass');
+  h = fuse.apply(h, { gone: true, at: 3000 }, 2);
+  ok(h.turn === 0 && !fuse.over(h), 'someone else leaving doesn’t touch your turn');
+  h = fuse.apply(h, { word: find(h), at: h.roundStart + 100 }, 0);
+  h = fuse.apply(h, { word: find(h), at: h.roundStart + 200 }, 1);
+  ok(h.turn === 0, 'and their turn is skipped');
+  let l = three('last');
+  l = fuse.apply(l, { word: find(l), at: l.roundStart + 100 }, 0);
+  l = fuse.apply(l, { gone: true, at: l.roundStart + 200 }, 1);
+  ok(l.round === 2 && l.players[2].lives === 2 && !fuse.over(l), 'Last Word: a round nobody can lose starts over');
+  ok(fuse.legal(l, { word: find(l), at: l.roundStart + 100 }, 2) && !fuse.legal(l, { word: find(l), at: l.roundStart + 100 }, 1), 'and carries on without them');
+}
+// Two players near the end of the fuse, over and over. The game must always be able to
+// move on: either a word is taken or the fuse can blow. (It once got stuck at zero.)
+{
+  let r = 5; const rand = () => { r = (r * 16807) % 2147483647; return r / 2147483647; };
+  for (let k = 0; k < 40; k++) {
+    let g = fuse.create({ seed: 'stuck' + k, players: Array.from({ length: 2 + (k % 3) }, (_, i) => ({ name: 'P' + i })), lives: 2, longLife: k % 2 === 0 });
+    g = fuse.apply(g, { start: true, at: 0 }, 0);
+    let steps = 0;
+    while (!fuse.over(g) && steps++ < 600) {
+      const late = g.fuseEnd - 1 - Math.floor(rand() * 300), w = find(g);
+      if (rand() < 0.75 && fuse.legal(g, { word: w, at: late }, g.turn)) g = fuse.apply(g, { word: w, at: late }, g.turn);
+      else { const b = { boom: true, round: g.round, at: g.fuseEnd }; ok(fuse.legal(g, b, 0), 'a burnt-out fuse can always blow'); g = fuse.apply(g, b, 0); }
+    }
+    ok(fuse.over(g), `last-second game ${k} ends`);
   }
-  ok(good >= 38, `bots find words for hard prompts (${good}/40)`);
 }
 
 // Last Word: everyone answers at once; the slowest loses a life.
@@ -151,6 +179,8 @@ ok(thin.length === 0, 'thin prompts: ' + thin.slice(0, 5).join(','));
   ok(g.out[0] === 1, 'B went out first');
   const order = fuse.standings(g);
   ok(order[0] === 0 && order[order.length - 1] === 1 && order.length === 3, 'standings: winner first, first out last');
+  const rk = fuse.ranking(g);
+  ok(rk.map(x => x.seat).join() === order.join() && /left$/.test(rk[0].note) && /words?$/.test(rk[2].note), 'the result list says who has lives left');
   ok(evs === g.log.length || evs > 0, 'event counter moves');
   let long = fuse.create({ seed: 'long' });
   long = fuse.apply(long, { start: true, at: 0 }, 0);

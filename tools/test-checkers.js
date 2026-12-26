@@ -1,7 +1,5 @@
-// Checkers rules and bot checks: node tools/test-checkers.js
+// Checkers rules: node tools/test-checkers.js
 const C = require('../js/games/checkers.js');
-let AI = null;
-try { AI = require('../js/games/checkers-ai.js'); } catch (e) { /* bot not built yet */ }
 let fails = 0;
 const ok = (c, m) => { if (!c) { fails++; console.log('  FAIL', m); } };
 const sq = (r, c) => r * 8 + c;
@@ -90,28 +88,5 @@ for (let g = 0; g < 200; g++) {
   if (steps >= 1000) { ok(false, 'game did not end'); break; }
 }
 
-if (AI) {
-  const s0 = pos([[sq(5, 2), 'a'], [sq(4, 3), 'b'], [sq(6, 5), 'a'], [sq(1, 0), 'b'], [sq(1, 4), 'b']]);
-  for (const lv of AI.LEVELS) ok(C.legal(s0, AI.think(s0, lv.id), 0), `${lv.name} plays a legal move`);
-  // Don't hang a piece: moving 5,6 -> 4,7 would be jumped? Hard should prefer safe moves.
-  function match(a, b, games) {
-    let wa = 0, wb = 0, d = 0;
-    for (let g = 0; g < games; g++) {
-      let s = C.create({ first: g % 2 });
-      const lv = [a, b];
-      let k = 0;
-      while (!C.over(s) && k++ < 300) s = C.apply(s, AI.think(s, lv[s.turn], lv[s.turn] === 4 ? { time: 120 } : {}), s.turn);
-      if (s.winner === 0) wa++; else if (s.winner === 1) wb++; else d++;
-    }
-    return { wa, wb, d };
-  }
-  const r1 = match(2, 1, 8);
-  ok(r1.wa > r1.wb, `Normal beats Easy (${r1.wa}-${r1.wb}-${r1.d})`);
-  const r2 = match(3, 2, 6);
-  ok(r2.wa >= r2.wb, `Hard holds its own against Normal (${r2.wa}-${r2.wb}-${r2.d})`);
-  console.log(`  Normal vs Easy ${r1.wa}-${r1.wb}-${r1.d}, Hard vs Normal ${r2.wa}-${r2.wb}-${r2.d}`);
-  const t = Date.now(); AI.think(C.create(), 4); const ms = Date.now() - t;
-  ok(ms < 1500, `Expert answers in time (${ms} ms)`);
-}
 console.log(fails ? `${fails} failure(s)` : 'All Checkers checks passed');
 process.exit(fails ? 1 : 0);

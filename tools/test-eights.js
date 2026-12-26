@@ -1,4 +1,4 @@
-// Crazy Eights house rules, 2-6 players and bots: node tools/test-eights.js
+// Crazy Eights house rules, 2 to 6 players: node tools/test-eights.js
 const E = require('../js/games/eights.js');
 let fails = 0;
 const ok = (c, m) => { if (!c) { fails++; console.log('  FAIL', m); } };
@@ -87,26 +87,12 @@ for (let g = 0; g < 300; g++) {
   if (bad) break;
   if (steps >= 4000) { ok(false, 'game did not end ' + g); break; }
 }
-// Bots only make legal moves, and better bots win more
-function play(levels, seed) {
-  let s = E.create({ seed, players: players(levels.length), first: 0 });
-  let steps = 0;
-  while (!E.over(s) && steps++ < 4000) {
-    const m = E.botMove(s, s.turn, levels[s.turn]);
-    if (!E.legal(s, m, s.turn)) { ok(false, `bot made an illegal move ${JSON.stringify(m)}`); return -1; }
-    s = E.apply(s, m, s.turn);
-  }
-  return s.winner;
-}
+// How everyone did, for the end of the game
 {
-  let hard = 0, games = 400;
-  for (let g = 0; g < games; g++) { const w = play(g % 2 ? [3, 1] : [1, 3], 'b' + g); if (w === (g % 2 ? 0 : 1)) hard++; }
-  ok(hard > games * 0.55, `Hard beats Easy more often (${hard}/${games})`);
-  let normal = 0;
-  for (let g = 0; g < games; g++) { const w = play(g % 2 ? [2, 1] : [1, 2], 'n' + g); if (w === (g % 2 ? 0 : 1)) normal++; }
-  ok(normal > games * 0.52, `Normal beats Easy more often (${normal}/${games})`);
-  console.log(`  Hard vs Easy ${hard}/${games}, Normal vs Easy ${normal}/${games}`);
-  for (let g = 0; g < 50; g++) play([3, 2, 1, 3, 2], 'm' + g);
+  const s = setup(3, [['2H', 'KS', '3C'], ['9D'], ['5D', '6D']], '4H'), r = E.ranking(s);
+  ok(r.map(x => x.seat).join() === '1,2,0' && r[0].note === '1 card left' && r[2].note === '3 cards left', 'fewest cards first');
+  const w = E.apply(setup(2, [['5H'], ['9D', '4S']], '4H'), { play: '5H' }, 0);
+  ok(w.winner === 0 && E.ranking(w)[0].seat === 0 && E.ranking(w)[0].note === 'Out of cards', 'the winner comes first');
 }
 console.log(fails ? `${fails} failure(s)` : 'All Crazy Eights checks passed');
 process.exit(fails ? 1 : 0);

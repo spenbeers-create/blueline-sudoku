@@ -1,254 +1,322 @@
-/* Last Drop screen: two upside-down bottles over two glasses. Hold the button to pour
-   (it can't be poured back), lock it in, and the striped covers slide away once both
-   pours are in. Your own glass is on the left. The amounts stay off the screen until
-   the game is over, so you have to judge what the other bottle has left.
-   The game state only holds the pours; which reveal you're looking at is up to each
-   phone, so a partner can pour for the next round while you're still on this one. */
+/* Last Drop's table: a bar with two upside-down bottles over two glasses. Yours is on the
+   left. Hold the button to pour (it can't be poured back), then lock it in. The other side
+   stays under wraps until both pours are in, then the covers lift together. Nobody sees
+   how many ml anyone poured until the game is over, so you have to judge by eye what the
+   other bottle has left. Pouring makes no sound on purpose: they could count along.
+   The game state only holds the pours. Which reveal you're looking at is up to each screen,
+   so someone quick can already be pouring for the next round. */
 (() => {
   'use strict';
-  const V = window.BLViews, BL = window.BL, D = window.BLGames.drop, esc = BL.esc;
+  const BL = window.BL, UI = window.BLUI, D = window.BLGames.drop;
+  const esc = BL.esc;
   const FLOW = 58;                               // ml a second
-  const X = [95, 265];                           // where the two bottles stand
-  const BOTTLE = 'M-30 16Q-30 6-20 6H20Q30 6 30 16V96C30 114 9 112 9 126V138H-9V126C-9 112-30 114-30 96Z';
-  const GLASS = 'M-50 168L-43 318Q-42 326-34 326H34Q42 326 43 318L50 168Z';
-  const glassY = ml => 320 - (ml / D.GLASS) * 142;
-  const bottleY = l => (l <= 0 ? 150 : l < 25 ? 138 - (l / 25) * 34 : 104 - ((l - 25) / (D.FULL - 25)) * 88);
-  const sound = k => V.moreless.sound(k);
+  const X = [98, 262];                           // where the two bottles hang
+  const SHAKE = 420, LIFT = 560, LOOK = 2700, LAST = 3600;    // ms of each part of a reveal
+  const BOTTLE = 'M-40 16Q-40 2-26 2H26Q40 2 40 16V92C40 120 13 118 13 138V160H-13V138C-13 118-40 120-40 92Z';
+  const INSIDE = 'M-35 18Q-35 7-24 7H24Q35 7 35 18V91C35 116 8 115 8 138V160H-8V138C-8 115-35 116-35 91Z';
+  const GLASS = 'M-57 210H57L47 361Q46 372 35 372H-35Q-46 372-47 361Z';
+  const HOLLOW = 'M-51 210H51L41.6 359Q41 365 35 365H-35Q-41 365-41.6 359Z';
+  const COVER = 'M-61 206Q-61 194-49 194H49Q61 194 61 206L67 372H-67Z';
+  const SLEEVE = 'M-47 14Q-47-4-30-4H30Q47-4 47 14V97C47 128 21 122 21 148H-21C-21 122-47 128-47 97Z';
+  const WAVE = `M-130 0${'q10-3.4 20 0t20 0'.repeat(7)}`;
+
+  // Where the water comes up to, going by the real shape of the bottle and the glass.
+  function bottleY(ml) {
+    const a = ml * 18.9;
+    if (a <= 0) return 162;
+    if (a <= 468) return 156 - a / 26;
+    if (a <= 2906) return 138 - (-26 + Math.sqrt(676 + 2.348 * (a - 468))) / 1.174;
+    return 92 - (a - 2906) / 80;
+  }
+  const glassY = ml => (ml <= 0 ? 380 : 366 - (-90 + Math.sqrt(8100 + 18.28 * ml)) / 0.1316);
   let made = 0;
 
-  // The picture, shared by phones and the TV.
-  function scene(svg) {
-    const id = `ld${++made}`, INK = 'var(--ld-ink)';
-    svg.setAttribute('viewBox', '0 0 360 328');
+  // The picture. seats: whose bottle hangs on the left and on the right.
+  function scene(svg, seats, pieces, names) {
+    const id = `dr${++made}`;
+    const token = (seat, size, y, plain) => `<g class="dr-tok" transform="translate(${-size / 2} ${y - size / 2}) scale(${size / 40})"><path d="${UI.shape(pieces[seat])}" fill="${plain ? '#FFFFFF' : UI.color(pieces[seat])}"/><text x="20" y="20">${esc(UI.first(names[seat]))}</text></g>`;
+    const water = clip => `<g clip-path="url(#${clip})"><g class="dr-lv"><g class="dr-wave"><path d="${WAVE}V200H-130Z" fill="url(#${id}w)"/><path d="${WAVE}" fill="none" stroke="#E9FCFF" stroke-width="4"/></g><g class="dr-bub">${[[-9, 0], [7, 0.25], [-1, 0.5], [12, 0.7]].map(([x, d], i) => `<circle cx="${x}" cy="0" r="${3 + (i % 3)}" style="animation-delay:-${d}s"/>`).join('')}</g></g></g>`;
+    svg.setAttribute('viewBox', '0 -12 360 416');
     svg.innerHTML = `<defs>
-      <linearGradient id="${id}w" x2="0" y2="1"><stop stop-color="#49beff"/><stop offset="1" stop-color="#1257e6"/></linearGradient>
-      <clipPath id="${id}b"><path d="${BOTTLE}"/></clipPath><clipPath id="${id}g"><path d="${GLASS}"/></clipPath>
-      <pattern id="${id}s" width="22" height="22" patternUnits="userSpaceOnUse"><rect width="22" height="22" fill="#ff4f4a"/><rect width="11" height="22" fill="#e93a3c"/></pattern></defs>
-      <circle cx="180" cy="150" r="150" fill="#ffd85c"/>${X.map((x, i) => `
-      <g transform="translate(${x})" class="ld-side ${i ? 'right' : 'left'}">
-        <path d="${BOTTLE}" fill="#fff" fill-opacity=".55"/>
-        <g clip-path="url(#${id}b)"><rect class="bw" x="-32" width="64" height="140" fill="url(#${id}w)"/><rect x="-22" y="10" width="8" height="94" rx="4" fill="#fff" opacity=".45"/></g>
-        <path d="${BOTTLE}" fill="none" stroke="${INK}" stroke-width="4" stroke-linejoin="round"/>
-        <g class="sleeve"><rect x="-36" y="0" width="72" height="112" rx="10" fill="url(#${id}s)" stroke="${INK}" stroke-width="4"/><text y="74" font-size="48" fill="#fff">?</text></g>
-        <rect x="-13" y="134" width="26" height="13" rx="4" fill="${INK}"/>
-        <rect class="stream" x="-4" y="146" width="8" height="0" rx="4" fill="#49beff"/>
-        <path d="${GLASS}" fill="#fff" fill-opacity=".5"/>
-        <g clip-path="url(#${id}g)"><rect class="gw" x="-52" width="104" height="170" fill="url(#${id}w)"/><rect class="gs" x="-52" width="104" height="5" fill="#b5e6ff"/><rect x="-37" y="176" width="8" height="134" rx="4" fill="#fff" opacity=".4"/></g>
-        <path d="${GLASS}" fill="none" stroke="${INK}" stroke-width="4" stroke-linejoin="round"/>
-        <path class="least" d="M28 ${glassY(D.MIN).toFixed(1)}H46" stroke="${INK}" stroke-width="4" stroke-linecap="round"/>
-        <text class="plus late" y="308" font-size="38" fill="#fff" stroke="${INK}" stroke-width="7" paint-order="stroke" stroke-linejoin="round">+1</text>
-        <g class="cover"><rect x="-60" y="156" width="120" height="172" rx="10" fill="url(#${id}s)" stroke="${INK}" stroke-width="4"/><text class="tag" y="252" font-size="22" fill="#fff"></text></g>
-      </g>`).join('')}<path class="mark late" stroke="${INK}" stroke-width="3" stroke-dasharray="7 6"/>`;
-    const sides = Array.from(svg.querySelectorAll('.ld-side')).map(g => c => g.querySelector('.' + c));
-    const mark = svg.querySelector('.mark');
+        <linearGradient id="${id}w" x2="0" y2="1"><stop stop-color="#8CEBFF"/><stop offset="0.55" stop-color="#2FA9F7"/><stop offset="1" stop-color="#1B7FE0"/></linearGradient>
+        <clipPath id="${id}b"><path d="${INSIDE}"/></clipPath><clipPath id="${id}g"><path d="${HOLLOW}"/></clipPath>
+        <clipPath id="${id}u"><rect x="-80" y="172" width="160" height="210"/></clipPath></defs>
+      ${seats.map((seat, i) => `<g transform="translate(${X[i]})" class="dr-side">
+        <path d="${BOTTLE}" fill="#FFFFFF" fill-opacity="0.3"/>
+        <g class="dr-bottle">${water(id + 'b')}</g>
+        <path d="M-27 18V88" stroke="#FFFFFF" stroke-opacity="0.5" stroke-width="7" stroke-linecap="round"/>
+        <g class="dr-sleeve"><path d="${SLEEVE}" fill="${UI.color(pieces[seat])}"/><path d="M-47 24H47M-47 98H47" stroke="#FFFFFF" stroke-opacity="0.45" stroke-width="9"/><text y="61">?</text></g>
+      </g>`).join('')}
+      <path d="M-900 144H1260V166H-900Z" fill="#FFE2AE"/><path d="M-900 164H1260V174H-900Z" fill="#D7A65C"/>
+      ${seats.map((seat, i) => `<g transform="translate(${X[i]})" class="dr-side">
+        <path d="M-13 174H13L7.5 192H-7.5Z" fill="#FFCC3E"/><path d="M-13 174H13L12 178H-12Z" fill="#C38A00"/>
+        <rect class="dr-stream" x="-5" y="190" width="10" height="0" rx="5" fill="#8CEBFF"/><circle class="dr-drip" cy="196" r="5" fill="#8CEBFF"/>
+        <path d="${GLASS}" fill="#FFFFFF" fill-opacity="0.28"/>
+        <g class="dr-glass">${water(id + 'g')}<g class="dr-splash"><circle cx="-10" r="4"/><circle cx="9" r="3"/><circle cx="1" r="3.5"/></g></g>
+        <path d="M-41 226L-34 342" stroke="#FFFFFF" stroke-opacity="0.42" stroke-width="7" stroke-linecap="round"/>
+        <path class="dr-least" d="M26 ${glassY(D.MIN).toFixed(1)}H52" stroke="#FFCC3E" stroke-width="6" stroke-linecap="round"/>
+        <g clip-path="url(#${id}u)"><g class="dr-cover"><g><path d="${COVER}" fill="${UI.color(pieces[seat])}"/><path d="M-65.6 348H65.6L67 372H-67Z" fill="#0C1A3E" fill-opacity="0.2"/>${token(seat, 62, 256, true)}<text class="dr-state" y="321"></text></g></g></g>
+      </g>`).join('')}
+      <path d="M-900 372H1260V388H-900Z" fill="#FFE2AE"/><path d="M-900 387H1260V396H-900Z" fill="#D7A65C"/><path d="M-900 396H1260V1400H-900Z" fill="#063B4A"/>
+      <path class="dr-mark" stroke="#FFFFFF" stroke-width="4" stroke-dasharray="1 11" stroke-linecap="round"/>
+      ${seats.map((seat, i) => `<g transform="translate(${X[i]} 236)"><g class="dr-plus"><circle r="29" fill="#FFCC3E"/><text y="-1">+1</text></g></g>`).join('')}`;
+    const all = svg.querySelectorAll('.dr-side'), pluses = svg.querySelectorAll('.dr-plus'), mark = svg.querySelector('.dr-mark');
+    const parts = seats.map((x, i) => ({ top: all[i], low: all[i + 2], q: c => all[i].querySelector(c) || all[i + 2].querySelector(c) }));
     return {
-      // o: ml in the glass, left in the bottle, sleeve/cover hide them, text on the cover
+      // o: ml in the glass, left in the bottle, what hides them, and the words on the cover.
       side(i, o) {
-        const q = sides[i], y = o.ml > 0 ? glassY(o.ml) : 340;
-        q('bw').setAttribute('y', bottleY(o.sleeve && o.left > 0 ? 100 : o.left));
-        q('gw').setAttribute('y', y); q('gs').setAttribute('y', y);
-        q('stream').setAttribute('height', o.stream ? Math.max(0, Math.min(y, 324) - 144) : 0);
-        q('sleeve').style.display = o.sleeve ? '' : 'none';
-        q('least').style.display = o.least ? '' : 'none';
-        q('cover').classList.toggle('off', !o.cover);
-        q('tag').textContent = o.text || '';
+        const p = parts[i], y = glassY(o.ml);
+        p.q('.dr-bottle .dr-lv').style.transform = `translateY(${bottleY(o.left).toFixed(1)}px)`;
+        p.q('.dr-glass .dr-lv').style.transform = `translateY(${y.toFixed(1)}px)`;
+        p.q('.dr-splash').style.transform = `translateY(${Math.min(364, y).toFixed(1)}px)`;
+        p.q('.dr-stream').setAttribute('height', o.on ? Math.max(0, Math.min(y, 366) - 186).toFixed(1) : 0);
+        p.top.classList.toggle('on', !!o.on);
+        p.low.classList.toggle('on', !!o.on);
+        p.q('.dr-sleeve').style.display = o.sleeve ? '' : 'none';
+        p.q('.dr-least').style.display = o.least ? '' : 'none';
+        p.q('.dr-cover').setAttribute('class', `dr-cover${o.cover === 'up' ? ' up' : o.cover === 'shake' ? ' shake' : o.cover ? '' : ' none'}`);
+        const t = p.q('.dr-state');
+        if (t.textContent !== (o.text || '')) t.textContent = o.text || '';
       },
-      // The dashed line at the bigger pour, and +1 over the winner (-1 for a tie).
+      // One last drop after you let go.
+      drip(i, ml) {
+        const c = parts[i].q('.dr-drip'), to = Math.min(364, glassY(ml)) - 196;
+        if (UI.calm() || !c.animate) return;
+        c.animate([{ transform: 'none', opacity: 1 }, { transform: 'translateY(2px)', opacity: 1, offset: 0.35 }, { transform: `translateY(${to}px)`, opacity: 1 }], { duration: 480, easing: 'cubic-bezier(.6,0,.9,.6)' });
+      },
+      // A line at the bigger pour, and the point for whoever poured it (-1: a tie).
       result(ml, win) {
-        if (ml) mark.setAttribute('d', `M40 ${glassY(ml)}H320`);
+        if (ml) mark.setAttribute('d', `M34 ${glassY(ml).toFixed(1)}H326`);
         mark.classList.toggle('on', !!ml);
-        sides.forEach((q, i) => q('plus').classList.toggle('on', win === i));
+        pluses.forEach((g, i) => g.classList.toggle('on', win === i));
       },
     };
   }
 
-  // Every round's pours as bars, once the game is over. a and b are seats.
-  function recap(s, n, a, b) {
-    const most = Math.max(...s.pours[0], ...s.pours[1]), rows = D.round(s);
-    const bar = (ml, won) => `<span class="t"><i class="${won ? 'w' : ''}" style="width:${(ml / most) * 100}%"></i></span>`;
-    return `<div class="ld-rw ld-rh"><span></span><b>${esc(n[a])}</b><span></span><b>${esc(n[b])}</b><span class="r">ml</span></div>${
-      Array.from({ length: rows }, (_, r) => {
-        const x = s.pours[a][r], y = s.pours[b][r];
-        return `<div class="ld-rw"><span>${x}</span>${bar(x, x > y)}<em>${r + 1}</em>${bar(y, y > x)}<span class="r">${y}</span></div>`;
-      }).join('')}`;
+  // Every round's pours, once the game is over.
+  function recap(s, names, pieces, [a, b]) {
+    const n = D.round(s), most = Math.max(...s.pours[0], ...s.pours[1]), t = D.tally(s, n);
+    const bar = (seat, ml, won) => `<i class="${won ? 'won' : ''}"><u style="width:${((ml / most) * 100).toFixed(1)}%;background:${UI.color(pieces[seat])}"></u></i>`;
+    const rows = Array.from({ length: n }, (_, r) => { const x = s.pours[a][r], y = s.pours[b][r]; return `<li><b>${x}</b>${bar(a, x, x > y)}<em>${r + 1}</em>${bar(b, y, y > x)}<b>${y}</b></li>`; });
+    return `<h2>Every pour, in ml</h2><ol style="--n:${n}">${rows.join('')}</ol>${t.bonus >= 0 ? `<p>${esc(names[t.bonus])} had ${t.left[t.bonus]} ml left at the end. That’s 1 more point.</p>` : ''}`;
   }
 
-  V.drop = {
-    scene, recap, sound,
+  const DROP = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5C15 7.5 19 11 19 15.5a7 7 0 0 1-14 0C5 11 9 7.5 12 2.5Z"/></svg>';
+
+  window.BLViews.drop = {
     mount(el, ctx) {
+      const tv = ctx.mode === 'tv';
       el.innerHTML = `
-        <div class="ld">
-          <div class="ld-score" aria-live="polite"><div><b></b><strong></strong></div><span></span><div><b></b><strong></strong></div></div>
-          <div class="ld-wall"><svg class="ld-scene" preserveAspectRatio="xMidYMax meet" role="img" aria-label="Two upside-down bottles above two glasses"></svg></div>
-          <div class="ld-recap" hidden></div>
-          <div class="ld-panel">
-            <p class="ld-msg" aria-live="polite"><b></b><span></span></p>
-            <button type="button" class="ld-pour">Hold to pour</button>
-            <button type="button" class="btn primary big ld-go"></button>
+        <div class="dr">
+          <div class="dr-scene"><svg preserveAspectRatio="xMidYMax meet" role="img" aria-label="Two upside-down bottles over two glasses"></svg></div>
+          <div class="dr-recap" hidden></div>
+          <div class="dr-panel">
+            <p class="dr-msg" role="status"><b></b><span></span></p>
+            <div class="dr-btns"${tv ? ' hidden' : ''}><button type="button" class="dr-pour">${DROP}<b>Hold to pour</b></button><button type="button" class="btn big gold" data-a="lock">Lock it in</button><button type="button" class="btn big gold" data-a="go"></button></div>
           </div>
         </div>`;
-      const q = s => el.querySelector(s), pic = scene(q('.ld-scene'));
-      const pourBtn = q('.ld-pour'), goBtn = q('.ld-go'), msg = q('.ld-msg');
-      let snap = null, gameId = null;
-      let seenRounds = 0;                        // reveals this phone has moved past
-      let uncovered = -1;                        // one phone: the reveal both players asked to see
+      const q = s => el.querySelector(s), pourBtn = q('.dr-pour'), lockBtn = q('[data-a=lock]'), goBtn = q('[data-a=go]'), msg = q('.dr-msg');
+      let snap = null, pic = null, gameId = null, dead = false;
+      let seen = 0;                              // reveals this screen has moved past
+      let shown = -1, step = 0;                  // the reveal it's in the middle of: 0 shaking, 1 lifting, 2 all out
+      let asked = -1;                            // one phone: the reveal both players asked to see
       let holder = '';                           // one phone: who said they have it, and for which round
-      let cur = 0, curKey = '', pouring = false, raf = 0, lastT = 0, sounded = -1;
+      let cur = 0, curKey = '', pouring = false, raf = 0, lastT = 0, timers = [], doneAt = 0;
 
-      const st = () => snap.state;
-      const me = () => snap.viewer;
-      const seatOf = side => (ctx.local ? side : side ? 1 - snap.viewer : snap.viewer);
+      const st = () => snap.state, me = () => snap.viewer;
+      const seats = () => (!ctx.local && me() === 1 ? [1, 0] : [0, 1]);
       const turnKey = () => `${st().id}:${D.round(st())}:${me()}`;
       const canPour = () => snap.canAct && D.canAct(st(), me());
+      const leftNow = () => D.leftOf(st(), me()), full = () => Math.min(D.GLASS, leftNow());
+      const enough = () => cur >= D.least(leftNow()) - 0.5;
+      const last = r => D.over(st()) && r === D.round(st()) - 1;
+      const sfx = n => { if (tv || !ctx.quiet()) UI.sfx(n); };
+      const later = (fn, ms) => timers.push(setTimeout(() => { if (!dead) fn(); }, ms));
       function phase() {
         const s = st();
-        if (seenRounds < D.round(s)) return ctx.local && uncovered !== seenRounds ? 'cover' : 'reveal';
+        if (seen < D.round(s)) return ctx.local && asked !== seen ? 'ready' : 'show';
         if (D.over(s)) return 'end';
+        if (tv) return 'wait';
         if (!canPour()) return D.canAct(s, me()) ? 'closed' : 'wait';
         // On one phone the next pourer takes it first, so nobody sees the other's bottle.
-        return ctx.local && holder !== turnKey() && (D.round(s) || me()) ? 'handoff' : 'pour';
+        return ctx.local && holder !== turnKey() && (D.round(s) || me()) ? 'pass' : 'pour';
       }
-      const leftNow = () => D.leftOf(st(), me());
-      const full = () => Math.min(D.GLASS, leftNow());
 
+      // ------------------------------------------------------------ pouring
       function tick(t) {
         if (!pouring) return;
         cur = Math.min(full(), cur + (FLOW * Math.max(0, Math.min(250, t - lastT))) / 1000);
         lastT = t;
-        if (cur >= full()) { stop(); return; }
-        drawScene(); hint();
+        if (cur >= full()) { stop(); BL.buzz(20); return; }
+        draw(); hint();
         raf = requestAnimationFrame(tick);
       }
       function startPour() {
         if (pouring || !snap || phase() !== 'pour' || cur >= full()) return;
-        pouring = true; lastT = performance.now();
+        pouring = true;
+        lastT = performance.now();
         pourBtn.classList.add('on');
         raf = requestAnimationFrame(tick);
       }
       function stop() {
         if (!pouring) return;
-        pouring = false; cancelAnimationFrame(raf);
+        pouring = false;
+        cancelAnimationFrame(raf);
         pourBtn.classList.remove('on');
-        drawScene(); hint();
+        draw(); hint();
+        if (pic) pic.drip(ctx.local ? me() : 0, cur);
       }
-      const ready = () => cur >= D.least(leftNow()) - 0.5;
       function hint() {
         if (phase() !== 'pour') return;
-        const left = leftNow();
-        goBtn.disabled = !ready();
-        msg.querySelector('span').textContent = cur >= left - 0.5 ? 'That’s all your water. Lock it in and the game ends this round.'
-          : cur >= D.GLASS - 0.5 ? 'Your glass is full.'
-          : ready() ? 'Pour more, or lock it in. You can’t pour it back.' : 'Pour at least up to the small line.';
+        lockBtn.disabled = !enough();
+        const dry = cur >= leftNow() - 0.5, them = ctx.names[1 - me()] || 'them';
+        say(dry ? 'That’s your last drop!' : cur >= D.GLASS - 0.5 ? 'That’s a full glass' : ctx.local ? `${ctx.names[me()]}, pour in secret` : `Pour more than ${them}`,
+          dry ? 'Lock it in and the game ends this round.' : !cur ? 'You can’t pour it back, and your bottle has to last.' : enough() ? 'Lock it in, or keep pouring.' : 'At least up to the yellow line.');
       }
-
+      function say(a, b) {
+        const [x, y] = [msg.firstElementChild, msg.lastElementChild];
+        if (x.textContent !== a) x.textContent = a;
+        if (y.textContent !== b) y.textContent = b;
+      }
+      function lock() {
+        if (!snap || phase() !== 'pour' || !enough()) return;
+        stop();
+        const pour = D.amount(leftNow(), Math.max(cur, D.least(leftNow())));
+        sfx('lock');
+        BL.buzz(15);
+        Promise.resolve(ctx.send({ pour, round: D.round(st()) })).then(e => { if (e) ctx.toast(e); });
+      }
+      lockBtn.addEventListener('click', lock);
       goBtn.addEventListener('click', () => {
         if (!snap) return;
-        const s = st(), ph = phase();
-        if (ph === 'pour') {
-          if (!ready()) return;
-          stop();
-          const pour = D.amount(leftNow(), Math.max(cur, D.least(leftNow())));
-          if (!ctx.quiet()) sound('lock');
-          Promise.resolve(ctx.send({ pour, round: D.round(s) })).then(e => { if (e) ctx.toast(e); });
-          return;
-        }
-        if (ph === 'handoff') holder = turnKey();
-        else if (ph === 'cover') uncovered = seenRounds;
-        else if (ph === 'reveal') seenRounds++;
-        else return;
-        ctx.redraw();
+        const ph = phase();
+        if (ph === 'pass') { holder = turnKey(); sfx('tap'); } else if (ph === 'ready') asked = seen; else if (ph === 'show' && step === 2) { sfx('tap'); next(); return; } else return;
+        paint();
       });
-      pourBtn.addEventListener('pointerdown', e => { e.preventDefault(); startPour(); });
+      pourBtn.addEventListener('pointerdown', e => { if (!e.button) { e.preventDefault(); startPour(); } });
       pourBtn.addEventListener('contextmenu', e => e.preventDefault());
       pourBtn.addEventListener('keydown', e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); startPour(); } });
       const ends = ['pointerup', 'pointercancel', 'blur', 'keyup'];
       ends.forEach(ev => window.addEventListener(ev, stop));
       document.addEventListener('visibilitychange', stop);
 
-      function drawScene() {
-        const s = st(), ph = phase(), r = ph === 'reveal' ? seenRounds : D.round(s);
+      // ------------------------------------------------------------- reveals
+      // The covers rattle, go up together, and then you find out.
+      function reveal() {
+        const r = shown = seen, quick = UI.calm() || document.hidden;
+        timers.forEach(clearTimeout);
+        timers = [];
+        step = 0;
+        doneAt = Date.now() + (quick ? 0 : SHAKE + LIFT) + LAST;
+        const all = () => {
+          if (shown !== r || seen !== r) return;
+          step = 2;
+          const s = st(), [x, y] = [s.pours[0][r], s.pours[1][r]], mine = !tv && !ctx.local ? (x === y ? 0 : (x > y ? 0 : 1) === me() ? 1 : -1) : 0;
+          sfx(x === y ? 'tick' : mine < 0 ? 'bad' : mine > 0 ? 'good' : 'nice');
+          if (mine > 0) BL.buzz(25);
+          paint();
+          // The TV moves on by itself, and so does the last round, to the result.
+          if (tv ? !last(r) : last(r)) later(() => { if (seen === r) next(); }, tv ? LOOK : LAST);
+        };
+        if (quick) { all(); return; }
+        sfx('lock');
+        later(() => { if (shown === r) { step = 1; sfx('sweep'); paint(); } }, SHAKE);
+        later(all, SHAKE + LIFT);
+      }
+      function next() {
+        seen++;
+        if (tv) paint(); else ctx.redraw();
+      }
+
+      function draw() {
+        const s = st(), ph = phase(), order = seats();
         let big = 0, win = -1;
-        for (const side of [0, 1]) {
-          const seat = seatOf(side), mine = !ctx.local && side === 0;
-          if (ph === 'reveal' || ph === 'cover') {
-            // Both pours are in: under the covers until everyone's looking.
-            const ml = s.pours[seat][seenRounds], other = s.pours[1 - seat][seenRounds], hide = ph === 'cover';
-            if (!hide) { big = Math.max(big, ml); if (ml > other) win = side; }
-            pic.side(side, { ml: hide ? 0 : ml, left: hide ? 100 : D.tally(s, r + 1).left[seat], sleeve: !mine, cover: hide, text: 'Locked in' });
-            continue;
+        order.forEach((seat, i) => {
+          const mine = !tv && !ctx.local && i === 0;
+          if (ph === 'show' || ph === 'ready') {
+            const ml = s.pours[seat][seen], other = s.pours[1 - seat][seen], up = ph === 'show' && step > 0;
+            if (ph === 'show' && step === 2) { big = Math.max(big, ml); if (ml > other) win = i; }
+            pic.side(i, { ml, left: D.tally(s, seen + 1).left[seat], sleeve: !mine, cover: up ? 'up' : ph === 'show' && !mine ? 'shake' : mine ? '' : 'on', text: 'Locked in' });
+            return;
           }
-          const locked = s.pours[seat].length > r, on = ph === 'pour' && seat === me(), see = on || mine;
-          pic.side(side, {
-            ml: on ? cur : mine && locked ? s.pours[seat][r] : 0,
-            left: see ? D.leftOf(s, seat) - (on ? cur : 0) : 100,
-            sleeve: !see, cover: !see, stream: on && pouring, least: on,
+          const r = D.round(s), locked = s.pours[seat].length > r, on = ph === 'pour' && seat === me(), see = on || mine;
+          pic.side(i, {
+            ml: on ? cur : locked ? s.pours[seat][r] : 0,
+            left: D.leftOf(s, seat) - (on ? cur : 0),
+            sleeve: !see, cover: see ? '' : 'on', on: on && pouring, least: on,
             text: locked ? 'Locked in' : ctx.local ? 'Secret' : ph === 'closed' ? '' : 'Pouring…',
           });
-        }
+        });
         pic.result(big, win);
+        el.firstElementChild.classList.toggle('pouring', pouring);
       }
 
       function paint() {
-        const s = st(), n = ctx.names, ph = phase(), [a, b] = [seatOf(0), seatOf(1)];
-        const t = D.tally(s, ph === 'reveal' ? seenRounds + 1 : seenRounds);
-        const pts = ph === 'end' ? D.score(s) : t.points;
-        const who = i => (!ctx.local && i === me() ? 'You' : n[i]);
-        el.querySelectorAll('.ld-score > div').forEach((box, side) => {
-          const seat = seatOf(side);
-          box.querySelector('b').textContent = n[seat];
-          box.querySelector('strong').textContent = pts[seat];
-        });
-        q('.ld-score > span').textContent = ph === 'end' ? 'Final' : `Round ${seenRounds + 1}`;
-        q('.ld-wall').hidden = ph === 'end';
-        q('.ld-recap').hidden = ph !== 'end';
-        if (ph === 'end') q('.ld-recap').innerHTML = recap(s, n, a, b);
-        else drawScene();
+        if (!snap || dead) return;
+        const s = st(), n = ctx.names, order = seats();
+        if (!pic) pic = scene(q('.dr-scene svg'), order, ctx.pieces, n);
+        let ph = phase();
+        if (ph === 'show' && shown !== seen) { reveal(); ph = phase(); if (step === 2) return; }
+        const out = ph === 'show' && step === 2, t = D.tally(s, out ? seen + 1 : seen), pts = ph === 'end' ? D.score(s) : t.points;
+        const who = i => (!tv && !ctx.local && i === me() ? 'You' : n[i]);
+        ctx.tags([0, 1].map(i => ({ score: pts[i] })));
+        ctx.title(ph === 'end' ? null : last(seen) && ph === 'show' ? 'Last round' : `Round ${seen + 1}`);
+        q('.dr-scene').hidden = ph === 'end' && !tv;
+        const rec = q('.dr-recap');
+        rec.hidden = ph !== 'end' || tv;
+        if (!rec.hidden && !rec.firstElementChild) rec.innerHTML = recap(s, n, ctx.pieces, order);
+        if (ph === 'end') { q('.dr-panel').hidden = !tv; if (!tv) return; }
+        q('.dr-panel').hidden = false;
+        draw();
 
-        let head = '', text = '', go = '';
-        if (ph === 'pour') { head = ctx.local ? `${n[me()]}, your pour` : ''; go = 'Lock it in'; }
-        else if (ph === 'handoff') { head = `Hand the phone to ${n[me()]}`; text = me() ? `${n[0]}’s pour is hidden.` : 'Pour for the next round in secret.'; go = `I’m ${n[me()]}, ready`; }
-        else if (ph === 'cover') { head = 'Both locked in'; text = 'Put the phone where you can both see it.'; go = 'Reveal'; }
-        else if (ph === 'wait') { head = 'Locked in'; text = `Waiting for ${n[1 - me()]} to pour…`; }
-        else if (ph === 'reveal') {
-          const x = s.pours[a][seenRounds], y = s.pours[b][seenRounds], w = x > y ? a : y > x ? b : -1;
-          const dry = [a, b].filter(i => t.left[i] <= 0);
-          head = w < 0 ? 'Exact tie. No point.' : `${who(w)} poured more${who(w) === 'You' ? '!' : ''}`;
-          text = dry.length === 2 ? 'Both bottles are dry!' : dry.length ? `${who(dry[0])} ran out of water!` : 'Nobody’s dry yet.';
-          go = t.over ? 'See who won' : 'Next round';
-          if (sounded !== seenRounds) { sounded = seenRounds; if (!ctx.quiet()) sound(w < 0 ? 'tick' : ctx.local || w === me() ? 'right' : 'wrong'); }
+        let go = '';
+        if (ph === 'pass') { say(`Pass the phone to ${n[me()]}`, me() ? `${n[0]}’s pour is under the cover.` : 'Then pour for the next round in secret.'); go = `I’m ${n[me()]}`; }
+        else if (ph === 'ready') { say('You’ve both locked in', 'Put the phone where you can both see it.'); go = 'Lift the covers'; }
+        else if (ph === 'wait') say(tv ? 'Pour more than they do' : 'Locked in', tv ? 'Hold the button on your phone, then lock it in.' : `Waiting for ${n[1 - me()]} to pour.`);
+        else if (ph === 'closed') say('', '');
+        else if (ph === 'show') {
+          if (!out) say('And the bigger pour is…', '');
+          else {
+            const [x, y] = [s.pours[0][seen], s.pours[1][seen]], w = x === y ? -1 : x > y ? 0 : 1, dry = [0, 1].filter(i => t.left[i] <= 0);
+            const pt = i => (who(i) === 'You' ? 'you get' : `${n[i]} gets`);
+            say(w < 0 ? 'Exactly the same. No point!' : `${who(w)} poured more${who(w) === 'You' ? '!' : ''}`,
+              dry.length === 2 ? 'Both bottles are empty!' : dry.length ? `${who(dry[0]) === 'You' ? 'Your' : `${n[dry[0]]}’s`} bottle is empty, so ${pt(1 - dry[0])} 1 more point.` : tv ? '' : 'Both bottles still have water in them.');
+            go = last(seen) ? 'See who won' : 'Next round';
+          }
         }
-        msg.querySelector('b').textContent = head;
-        msg.querySelector('span').textContent = text;
-        msg.hidden = ph === 'end' || ph === 'closed';
-        pourBtn.hidden = ph !== 'pour';
-        goBtn.hidden = !go;
-        goBtn.textContent = go;
-        goBtn.disabled = false;
+        pourBtn.hidden = lockBtn.hidden = ph !== 'pour';
+        goBtn.hidden = ph === 'pour';
+        goBtn.style.visibility = go ? '' : 'hidden';
+        if (go) goBtn.textContent = go;
         hint();
       }
 
       return {
+        // The TV shows every reveal it still has coming before the result.
+        holdMs: () => Math.max(1700, (D.round(st()) - 1 - seen) * (SHAKE + LIFT + LOOK) + (doneAt > Date.now() ? doneAt - Date.now() : SHAKE + LIFT + LAST)),
         render(sn) {
           snap = sn;
           const s = st(), r = D.round(s);
           if (gameId !== s.id) {
             // Coming back to a game starts at the latest reveal, unless you've poured since.
-            const fresh = gameId === null;
-            gameId = s.id; uncovered = -1; holder = ''; sounded = -1; seenRounds = 0;
-            if (fresh && r) {
-              const pouredSince = s.pours[ctx.local ? 0 : me()].length > r;
-              seenRounds = D.over(s) || pouredSince ? r : r - 1;
-              if (seenRounds < r) sounded = uncovered = seenRounds;
+            const back = gameId === null && r > 0;
+            gameId = s.id; asked = shown = -1; step = 0; holder = ''; seen = 0;
+            if (back) {
+              seen = D.over(s) || (!tv && s.pours[ctx.local ? 0 : me()].length > r) ? r : r - 1;
+              if (tv && D.over(s)) seen = r - 1;
+              if (seen < r) { asked = shown = seen; step = 2; }
             }
           }
-          if (curKey !== turnKey()) { stop(); cur = 0; curKey = turnKey(); }
+          if (!tv && curKey !== turnKey()) { stop(); cur = 0; curKey = turnKey(); }
           if (pouring && !canPour()) stop();
           paint();
         },
-        // The result stays hidden until you've seen the last reveal.
-        holdResult: () => !!snap && D.over(st()) && seenRounds < D.round(st()),
+        // The result waits until you've seen the last reveal.
+        holdResult: () => !!snap && D.over(st()) && seen < D.round(st()),
         destroy() {
-          pouring = false; cancelAnimationFrame(raf);
+          dead = true; pouring = false;
+          cancelAnimationFrame(raf);
+          timers.forEach(clearTimeout);
           ends.forEach(ev => window.removeEventListener(ev, stop));
           document.removeEventListener('visibilitychange', stop);
         },

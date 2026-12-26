@@ -42,7 +42,7 @@
     id: 'eights', name: 'Crazy Eights', category: 'cards', kind: 'turns', local: false,
     blurb: 'Match the suit or number. Eights are wild. Empty your hand first.',
     DEFAULT_RULES, RANKS, SUITS,
-    // opts: players [{name, bot?}] or a count, seed, first, rules
+    // opts: players [{name}] or a count, seed, first, rules
     create(opts = {}) {
       const seed = String(opts.seed || Math.random());
       const r = rng(seed);
@@ -56,7 +56,7 @@
       while (rank(start) === '8') { deck.splice(Math.floor(r() * deck.length), 0, start); start = deck.shift(); }
       return {
         seed, reshuffles: 0, stock: deck, discard: [start], suit: suit(start), hands,
-        players: list.slice(0, n).map(p => ({ name: String(p.name || 'Player').slice(0, 20), bot: p.bot || 0 })),
+        players: list.slice(0, n).map(p => ({ name: String(p.name || 'Player').slice(0, 20) })),
         turn: Math.min(n - 1, Math.max(0, +opts.first || 0)), dir: 1, drew: 0, pending: 0, rules: rl, log: [], ev: 0, winner: null,
       };
     },
@@ -135,62 +135,8 @@
       return out;
     },
 
-    // A move for a bot. Easy plays anything that fits. Normal keeps its eights and
-    // follows its longest suit. Hard also saves specials for when the next player is
-    // close to going out, and steers the suit toward ones opponents have run out of.
-    botMove(s, p, level, rand = Math.random) {
-      const hand = s.hands[p], rl = rules(s);
-      if (s.pending > 0) {
-        const two = hand.find(c => rank(c) === '2');
-        return two && (level > 1 || rand() < 0.5) ? { play: two } : { draw: true };
-      }
-      if (rl.drawOne && s.drew > 0 && !hand.some(c => canPlay(s, c))) return { pass: true };
-      const playable = hand.filter(c => canPlay(s, c));
-      if (!playable.length) return logic.legal(s, { draw: true }, p) ? { draw: true } : { pass: true };
-      const counts = { S: 0, H: 0, D: 0, C: 0 };
-      for (const c of hand) if (rank(c) !== '8') counts[suit(c)]++;
-      const longest = () => { let best = SUITS[Math.floor(rand() * 4)]; for (const st of SUITS) if (counts[st] > counts[best]) best = st; return best; };
-      if (level <= 1) {
-        const c = playable[Math.floor(rand() * playable.length)];
-        return rank(c) === '8' ? { play: c, suit: SUITS[Math.floor(rand() * 4)] } : { play: c };
-      }
-      const nxt = next(s, p, 1), nextLeft = s.hands[nxt].length;
-      // Suits each opponent has shown they're out of (they drew or passed on them since).
-      const weak = {};
-      if (level >= 3) {
-        for (const e of s.log) {
-          if (e.p === p) continue;
-          weak[e.p] = weak[e.p] || new Set();
-          if ((e.draw && !e.penalty) || e.pass) { if (e.on) weak[e.p].add(e.on); }
-          else if (e.play && rank(e.play) !== '8') weak[e.p].delete(suit(e.play));
-        }
-      }
-      const nextWeak = weak[nxt] || new Set();
-      let best = null, bestScore = -Infinity;
-      const near = level >= 3 && nextLeft <= 2;
-      for (const c of playable) {
-        const rk = rank(c);
-        let sc = rand() * (level >= 3 ? 0.5 : 12);
-        // Eights are the only way out of a jam, so save them (Hard saves them harder).
-        if (rk === '8') sc += hand.length <= 2 ? 40 : level >= 3 ? -60 : -25;
-        else {
-          sc += counts[suit(c)] * 3;                                   // follow my longest suit
-          if (level >= 3 && nextWeak.has(suit(c))) sc += 12;           // leave them a suit they lack
-        }
-        if (rk === '2' && rl.twos) sc += 6 + (near ? 30 : 0);
-        if (rk === 'Q' && rl.skip) sc += 4 + (near ? 30 : 0);
-        if (rk === 'A' && rl.reverse) sc += 2 + (near && s.hands.length === 2 ? 30 : 0);
-        if (sc > bestScore) { bestScore = sc; best = c; }
-      }
-      if (rank(best) !== '8') return { play: best };
-      let pick = longest();
-      if (level >= 3) {
-        let bestSt = -1;
-        for (const st of SUITS) { const v = counts[st] + (nextWeak.has(st) ? 2 : 0); if (v > bestSt) { bestSt = v; pick = st; } }
-      }
-      return { play: best, suit: pick };
-    },
-
+    // Everyone in order, whoever is closest to going out first.
+    ranking: s => s.hands.map((h, i) => ({ seat: i, n: h.length })).sort((a, b) => a.n - b.n).map(x => ({ seat: x.seat, note: x.n ? `${x.n} card${x.n === 1 ? '' : 's'} left` : 'Out of cards' })),
     summary(s, names) {
       if (s.winner != null) return `${names[s.winner] || (s.players && s.players[s.winner] && s.players[s.winner].name)} played their last card.`;
       return `${names[s.turn]} to play`;

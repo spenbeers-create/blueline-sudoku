@@ -1,381 +1,266 @@
-/* Chess board screen: piece sets, board themes, drag or tap to move, sounds,
-   clocks, draw offers, bot hints and takebacks, and move-by-move review.
-   ctx (from hub.js): mode 'bot' | 'online' | 'local', names, send(move), now(),
-   and for bot games hint(), takeback(), canTakeback(), thinking(). */
+/* Chess's table. Your pieces are at the bottom. Tap a piece to see where it can go, or drag
+   it there. Under the board is every move so far: tap one to look back at it. When a game is
+   lost, that side's king tips over. */
 (() => {
   'use strict';
-  const V = window.BLViews, C = window.BLGames.chess;
-  const esc = s => String(s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
-  const T = '︎';
-  const GLYPH = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
-  const VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
-
-  // ------------------------------------------------------------------ looks
+  const BL = window.BL, UI = window.BLUI, C = window.BLGames.chess;
+  const esc = BL.esc;
+  const two = (a, b) => `linear-gradient(135deg, ${a} 50%, ${b} 50%)`;
+  // lt, dk: the squares. fr: the frame.
   const BOARDS = {
-    blue: { name: 'Blueline', lt: '#E8EDF5', dk: '#8FA3C4' },
-    wood: { name: 'Walnut', lt: '#F0D9B5', dk: '#B58863' },
-    green: { name: 'Tournament', lt: '#E9EDCC', dk: '#6E9A55' },
-    slate: { name: 'Midnight', lt: '#C9D3E3', dk: '#4A5A78' },
-    rose: { name: 'Rose', lt: '#F7E4E7', dk: '#C88A98' },
-    sand: { name: 'Sandstone', lt: '#F1E8D3', dk: '#C4A57A' },
+    blue: { name: 'Blue', lt: '#E6ECFB', dk: '#7391DC', fr: '#101A38' }, wood: { name: 'Wood', lt: '#F4DCB2', dk: '#BF8053', fr: '#5E301A' },
+    green: { name: 'Green', lt: '#EFF0D3', dk: '#74A568', fr: '#274A2D' }, rose: { name: 'Rose', lt: '#FCE6E8', dk: '#D58A9C', fr: '#6E2C40' },
+    sand: { name: 'Sand', lt: '#F8EED6', dk: '#D2AD76', fr: '#6B4B22' }, slate: { name: 'Night', lt: '#AEB9D6', dk: '#66749F', fr: '#0B1024' },
   };
-  const PIECE_SETS = { modern: 'Modern', classic: 'Classic', letters: 'Letters' };
-  const PIECE_COLORS = { classic: 'Ivory and ebony', team: 'Blue and amber', mono: 'Pearl and slate' };
-  const LOOK_DEFAULT = { board: 'blue', pieces: 'modern', colors: 'classic', sound: true, coords: true, dots: true };
-  const look = () => Object.assign({}, LOOK_DEFAULT, (window.BL && window.BL.store.get('chessLook', {})) || {});
-
-  // A piece set drawn for Blueline (45×45 units).
-  const SVG = {
-    p: '<circle cx="22.5" cy="12.5" r="5.5"/><path d="M16.5 31c0-6 3-10.5 6-12.5 3 2 6 6.5 6 12.5z"/><rect x="12" y="31" width="21" height="6" rx="2.5"/>',
-    r: '<path d="M12 9.5h5v4h3v-4h5v4h3v-4h5v9h-21z"/><path d="M14.5 18.5h16l-1 13.5h-14z"/><rect x="11" y="32" width="23" height="6" rx="2"/>',
-    b: '<circle cx="22.5" cy="8" r="3"/><path d="M22.5 11c-6 4.5-8.5 10-7.5 15.5l1 4.5h13l1-4.5c1-5.5-1.5-11-7.5-15.5z"/><path class="cut" d="M19.5 21l6-5.5"/><rect x="11" y="32" width="23" height="6" rx="2.5"/>',
-    n: '<path d="M13 37h19c.5-8 1.5-17-4-24l-1-5.5-2.5 3c-5.5 0-9.5 3.5-11.5 8.5l-2.5 5.5c-.5 2 1 3.5 3 3l4-2 3-3c1 3.5-2 7.5-7.5 14.5z"/><circle class="eye" cx="21.5" cy="15" r="1.5"/>',
-    q: '<path d="M11 33L9 16l5.5 9 1-13.5 4.5 12.5 2.5-14.5 2.5 14.5 4.5-12.5 1 13.5 5.5-9-2 17z"/><circle cx="9" cy="14.5" r="2.4"/><circle cx="15.5" cy="10" r="2.4"/><circle cx="22.5" cy="8" r="2.4"/><circle cx="29.5" cy="10" r="2.4"/><circle cx="36" cy="14.5" r="2.4"/><rect x="10" y="33" width="25" height="5" rx="2"/>',
-    k: '<rect x="21" y="3.5" width="3" height="10" rx="1"/><rect x="17.5" y="6.5" width="10" height="3" rx="1"/><path d="M12.5 33c-2-6-2.5-11 1.5-14 4-3 8.5-2 8.5 1 0-3 4.5-4 8.5-1 4 3 3.5 8 1.5 14z"/><rect x="10" y="33" width="25" height="5" rx="2"/>',
+  for (const b of Object.values(BOARDS)) b.c = two(b.lt, b.dk);
+  // White then black: [body, its shaded side, outline, fine lines]. team: each player's own color.
+  const SETS = {
+    ivory: { name: 'Ivory', sides: [['#FFF8E8', '#E4D5B7', '#18213F', '#18213F'], ['#3B487A', '#28325A', '#090E22', '#B4C3F8']] },
+    wood: { name: 'Wood', sides: [['#FBE2AF', '#E0BC7C', '#43240F', '#43240F'], ['#86492A', '#633318', '#271105', '#F2C79C']] },
+    team: { name: 'Your colors' },
   };
-  function pieceHtml(p, set) {
-    const t = p.toLowerCase(), side = p === p.toUpperCase() ? 'w' : 'b';
-    if (set === 'classic') return `<span class="pc glyph ${side}">${GLYPH[t]}${T}</span>`;
-    if (set === 'letters') return `<span class="pc letter ${side}">${t === 'n' ? 'N' : t.toUpperCase()}</span>`;
-    return `<svg class="pc svg ${side}" viewBox="0 0 45 45" aria-hidden="true">${SVG[t]}</svg>`;
-  }
-
-  // ----------------------------------------------------------------- sounds
-  let audio = null;
-  function sound(kind) {
-    if (!look().sound) return;
-    try {
-      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
-      if (audio.state === 'suspended') audio.resume();
-      const t0 = audio.currentTime;
-      const tone = (freq, at, dur, type, vol) => {
-        const o = audio.createOscillator(), g = audio.createGain();
-        o.type = type; o.frequency.setValueAtTime(freq, t0 + at);
-        g.gain.setValueAtTime(0.0001, t0 + at); g.gain.exponentialRampToValueAtTime(vol, t0 + at + 0.005);
-        g.gain.exponentialRampToValueAtTime(0.0001, t0 + at + dur);
-        o.connect(g).connect(audio.destination); o.start(t0 + at); o.stop(t0 + at + dur + 0.02);
-      };
-      const knock = (at, freq, vol) => {
-        const len = Math.floor(audio.sampleRate * 0.06), buf = audio.createBuffer(1, len, audio.sampleRate), d = buf.getChannelData(0);
-        for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 4);
-        const src = audio.createBufferSource(), f = audio.createBiquadFilter(), g = audio.createGain();
-        src.buffer = buf; f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = 2.5; g.gain.value = vol;
-        src.connect(f).connect(g).connect(audio.destination); src.start(t0 + at);
-      };
-      if (kind === 'move') knock(0, 1400, 0.9);
-      else if (kind === 'capture') { knock(0, 900, 1.1); knock(0.045, 600, 0.7); }
-      else if (kind === 'check') { knock(0, 1400, 0.8); tone(880, 0.05, 0.12, 'sine', 0.08); }
-      else if (kind === 'end') { tone(523, 0, 0.18, 'triangle', 0.1); tone(659, 0.14, 0.18, 'triangle', 0.1); tone(784, 0.28, 0.3, 'triangle', 0.1); }
-      else if (kind === 'low') tone(660, 0, 0.08, 'square', 0.04);
-    } catch (e) { /* sound unavailable */ }
-  }
-
-  const fmtClock = ms => {
-    if (ms == null) return '';
-    ms = Math.max(0, ms);
-    if (ms < 10000) return (ms / 1000).toFixed(1);
-    const s = Math.ceil(ms / 1000);
-    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  SETS.ivory.c = two('#FFF8E8', '#3B487A'); SETS.wood.c = two('#FBE2AF', '#86492A'); SETS.team.c = two(UI.color(0), UI.color(1));
+  const look = () => {
+    const L = Object.assign({ board: 'blue', pieces: 'ivory', dots: true, coords: true }, BL.store.get('chessLook', {}));
+    if (!BOARDS[L.board]) L.board = 'blue';
+    if (!SETS[L.pieces]) L.pieces = 'ivory';
+    return L;
   };
+  const colors = b => `--lt:${b.lt};--dk:${b.dk};--fr:${b.fr}`;
+  const darker = hex => `#${[1, 3, 5].map(i => Math.round(parseInt(hex.slice(i, i + 2), 16) * 0.78).toString(16).padStart(2, '0')).join('')}`;
+  const sidesOf = (set, pieces) => SETS[set].sides || pieces.map(p => [UI.color(p), darker(UI.color(p)), '#0C1330', '#0C1330']);
 
-  // Board as it stood after `n` moves, for review.
-  function replay(state, n) {
-    let s = C.create();
-    const moves = state.moves || [];
-    for (let i = 0; i < n && i < moves.length; i++) s = C.apply(s, moves[i], s.turn);
-    return s;
+  // ------------------------------------------------------------- the pieces
+  // Drawn for Blueline in a 100×100 square, from the back: trunk, foot, then the rest.
+  const FOOT = 'M21 85c0-6 5-10 11-10h36c6 0 11 4 11 10v3a5 5 0 0 1-5 5H26a5 5 0 0 1-5-5Z';
+  const bar = (x, y, w, h) => `M${x + h / 2} ${y}h${w - h}a${h / 2} ${h / 2} 0 0 1 0 ${h}h-${w - h}a${h / 2} ${h / 2} 0 0 1 0-${h}Z`;
+  const ball = (x, y, r) => `M${x - r} ${y}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0-${2 * r} 0Z`;
+  const ART = {
+    p: { parts: ['M33 78c8-8 11-16 11-27h12c0 11 3 19 11 27Z', FOOT, bar(33, 47, 34, 9), ball(50, 35, 14.5)], shine: 'M42 34a9 9 0 0 1 6-7.5' },
+    r: { parts: ['M32 78l4-33h28l4 33Z', FOOT, 'M26 19h11v8h7v-8h12v8h7v-8h11v18c0 5-4 9-9 9H35c-5 0-9-4-9-9Z'], shine: 'M32 25v10' },
+    n: { parts: ['M33 78c1-10 13-14 16-26-6 2-9 3-12 7-3 4-8 4-12 1-4-3-5-7-3-11l13-21c3-5 7-8 12-9l7-9c2-2 5-1 5 1l1 8c13 6 18 20 16 41l-1 18Z', FOOT], fine: 'M62 28c6 8 8 19 7 32', dots: [[43, 34, 3.6], [28.5, 50, 2.2]], shine: 'M33 38l6-9' },
+    b: { parts: ['M33 78c8-7 10-13 10-22h14c0 9 2 15 10 22Z', FOOT, 'M50 16c12 8 18 17 18 25 0 7-4 11-10 11H42c-6 0-10-4-10-11 0-8 6-17 18-25Z', bar(32, 50, 36, 9), ball(50, 14, 6)], fine: 'M52 40l8-13', shine: 'M39 40c0-5 3-9 7-13' },
+    q: { parts: ['M33 78c4-6 5-9 5-16h24c0 7 1 10 5 16Z', FOOT, 'M17 32l15 14 1-25 12 20 5-25 5 25 12-20 1 25 15-14-9 30H26Z', bar(26, 56, 48, 9), ball(17, 30, 5), ball(33, 19, 5), ball(50, 13, 5.5), ball(67, 19, 5), ball(83, 30, 5)], shine: 'M30 53l-4-9' },
+    k: { parts: ['M33 78c4-6 5-9 5-16h24c0 7 1 10 5 16Z', FOOT, 'M46 5h8v7h8v8h-8v14h-8V20h-8v-8h8Z', 'M50 34c-14-8-30-3-29 11 0 7 4 13 8 16h42c4-3 8-9 8-16 1-14-15-19-29-11Z', bar(26, 56, 48, 9)], fine: 'M50 36v18', shine: 'M28 47c0-5 3-8 8-8.5' },
+  };
+  const defs = sides => `<svg class="cs-defs" width="0" height="0" aria-hidden="true"><defs>${sides.map((c, i) => `<linearGradient id="cs-g${i}"><stop offset="0.62" stop-color="${c[0]}"/><stop offset="0.62" stop-color="${c[1]}"/></linearGradient>`).join('')}</defs></svg>`;
+  function pieceHtml(ch, sides) {
+    const t = ch.toLowerCase(), i = ch === t ? 1 : 0, a = ART[t], [, , line, fine] = sides[i];
+    return `<svg viewBox="0 0 100 100"><ellipse cx="50" cy="91" rx="37" ry="6" fill="#080C20" fill-opacity="0.25"/><g fill="url(#cs-g${i})" stroke="${line}" stroke-width="4.5" stroke-linejoin="round">${a.parts.map(d => `<path d="${d}"/>`).join('')}</g>`
+      + `<path d="M23 86h54v2a3 3 0 0 1-3 3H26a3 3 0 0 1-3-3Z" fill="${line}" fill-opacity="0.3"/>${a.fine ? `<path d="${a.fine}" fill="none" stroke="${fine}" stroke-width="4" stroke-linecap="round"/>` : ''}${(a.dots || []).map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${fine}"/>`).join('')}`
+      + `<path d="${a.shine}" fill="none" stroke="#FFFFFF" stroke-opacity="${i ? 0.35 : 0.9}" stroke-width="4" stroke-linecap="round"/></svg>`;
   }
+  // The same shapes in one plain color, small enough to sit in a line of text.
+  const mini = t => `<svg class="cs-mi" viewBox="14 0 72 96" aria-hidden="true"><path d="${ART[t.toLowerCase()].parts.join('')}" fill="currentColor"/></svg>`;
+  const san = m => esc(m).replace(/^[KQRBN]/, mini).replace(/=([QRBN])/, (x, t) => `=${mini(t)}`);
 
-  V.chess = {
-    look, BOARDS, PIECE_SETS, PIECE_COLORS, pieceHtml, sound,
+  const WORTH = { p: 1, n: 3, b: 3, r: 5, q: 9 }, KIND = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
+  const seatOf = ch => (ch === '.' ? -1 : ch === ch.toUpperCase() ? 0 : 1);
+  const clockText = ms => { ms = Math.max(0, ms); if (ms < 10000) return (ms / 1000).toFixed(1); const s = Math.ceil(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+  // What each side is ahead by, after matching pieces cancel out.
+  function ahead(board) {
+    const n = [{}, {}];
+    let sum = 0;
+    for (const ch of board) { const s = seatOf(ch), t = ch.toLowerCase(); if (s < 0 || t === 'k') continue; n[s][t] = (n[s][t] || 0) + 1; sum += s ? -WORTH[t] : WORTH[t]; }
+    return [0, 1].map(s => ({ up: 'qrbnp'.split('').map(t => t.repeat(Math.max(0, (n[s][t] || 0) - (n[1 - s][t] || 0)))).join(''), by: s ? -sum : sum }));
+  }
+  const ICON = {
+    draw: '<path d="M4 9h16M4 15h16"/>', resign: '<path d="M6 21V4M6 5h11l-2.5 4L17 13H6"/>', turn: '<path d="M8 20V5M4.5 8.5L8 5l3.5 3.5M16 4v15M12.5 15.5L16 19l3.5-3.5"/>',
+    back: '<path d="M15 5l-7 7 7 7"/>', next: '<path d="M9 5l7 7-7 7"/>',
+  };
+  const icon = k => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`;
+  const SHOW = 1900;
+
+  window.BLViews.chess = {
+    look, BOARDS, SETS,
+    preview() {
+      const L = look(), mine = +BL.settings.piece || 0, sides = sidesOf(L.pieces, [mine, mine === 1 ? 0 : 1]), at = 'rnbqkppp..PPPPP'.split('');
+      return `${defs(sides)}<div class="bd-pre" style="${colors(BOARDS[L.board])}">${at.map((ch, i) => `<span class="sq ${(Math.floor(i / 5) + (i % 5)) % 2 ? 'dk' : 'lt'}">${ch === '.' ? '' : pieceHtml(i > 9 ? 'RNBQK'[i - 10] : ch, sides)}</span>`).join('')}</div>`;
+    },
     mount(el, ctx) {
-      el.innerHTML = `
-        <div class="ch">
-          <div class="ch-bar" data-side="top"><span class="ch-who"></span><span class="ch-cap"></span><span class="ch-clock"></span></div>
-          <div class="ch-wrap">
-            <div class="ch-board" role="grid" aria-label="Chess board">${Array.from({ length: 64 }, (_, v) => `<div class="sq" data-v="${v}" role="gridcell"></div>`).join('')}</div>
-            <div class="ch-promo" hidden><p>Promote to</p><div class="ch-promo-row"></div><button type="button" class="btn ghost" data-a="cancel-promo">Cancel</button></div>
-          </div>
-          <div class="ch-bar" data-side="bottom"><span class="ch-who"></span><span class="ch-cap"></span><span class="ch-clock"></span></div>
-          <div class="ch-offer" hidden></div>
-          <div class="ch-review" hidden>
-            <button type="button" class="icon-btn small" data-r="first" aria-label="First move"><svg viewBox="0 0 24 24"><path d="M6 5v14M18 5l-8 7 8 7"/></svg></button>
-            <button type="button" class="icon-btn small" data-r="prev" aria-label="Previous move"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
-            <span class="ch-review-at"></span>
-            <button type="button" class="icon-btn small" data-r="next" aria-label="Next move"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
-            <button type="button" class="icon-btn small" data-r="last" aria-label="Latest move"><svg viewBox="0 0 24 24"><path d="M18 5v14M6 5l8 7-8 7"/></svg></button>
-          </div>
-          <div class="ch-tools"></div>
-          <div class="ch-moves" aria-label="Moves"></div>
-        </div>`;
-      const root = el.querySelector('.ch'), boardEl = el.querySelector('.ch-board'), squares = Array.from(boardEl.children);
-      const promoEl = el.querySelector('.ch-promo'), toolsEl = el.querySelector('.ch-tools'), offerEl = el.querySelector('.ch-offer'), reviewEl = el.querySelector('.ch-review');
-      let snap = null, selFrom = -1, targets = [], flipped = null, review = null, hint = null, drag = null, lastLen = -1, lastLowBeep = 0, flaggedAt = -1;
-      let L = look();
+      const tv = ctx.mode === 'tv';
+      el.innerHTML = `<div class="cs"><div class="cs-defs-box"></div><div class="cs-cap" data-s="0"></div>
+        <div class="cs-note" role="status"></div>
+        <div class="cs-mid"><div class="cs-box"></div><div class="cs-co" aria-hidden="true"></div><div class="cs-pick" hidden><p>Swap your pawn for</p><div></div></div></div>
+        <div class="cs-moves"><button type="button" data-g="back" aria-label="Back a move">${icon('back')}</button><div class="cs-list"></div><button type="button" data-g="next" aria-label="Forward a move">${icon('next')}</button></div>
+        <div class="cs-tools"></div><div class="cs-cap r" data-s="1"></div></div>`;
+      const q = s => el.querySelector(s), root = q('.cs'), note = q('.cs-note'), pickBox = q('.cs-pick'), list = q('.cs-list'), tools = q('.cs-tools');
+      let snap = null, sel = -1, back = null, picking = null, flip = null, seen = -1, took = 0, holdTill = 0, flagAt = 0, beep = 0, hint = '', sides = SETS.ivory.sides, down = null, dead = false;
+      const sfx = n => { if (tv || !ctx.quiet()) UI.sfx(n); };
+      const later = (fn, ms) => setTimeout(() => { if (!dead) fn(); }, ms);
+      const canMove = () => !tv && !!snap && snap.canAct && snap.state.winner == null && back == null && !picking && !board.ahead(snap.state);
+      const turned = () => !tv && (flip != null ? flip : !ctx.local && !!snap && snap.viewer === 1);
+      const board = window.BLBoard(q('.cs-box'), {
+        label: 'Chess board',
+        cells: s => s.board.split('').map(ch => (ch === '.' ? '' : pieceHtml(ch, sides))),
+        step(s, prev) {
+          const { from, to } = s.last, t = prev.board[from].toLowerCase(), side = Math.abs((from % 8) - (to % 8)), takes = [], also = [];
+          if (prev.board[to] !== '.') takes.push({ i: to, k: 1 });
+          else if (t === 'p' && side) takes.push({ i: Math.floor(from / 8) * 8 + (to % 8), k: 1 });              // en passant
+          if (t === 'k' && side === 2) also.push(to > from ? [from + 3, from + 1] : [from - 4, from - 1]);       // castling
+          return { path: [from, to], jump: t === 'n', takes, also };
+        },
+        name(s, i) { const ch = s.board[i], who = seatOf(ch); return `${C.squareName(i)}${who < 0 ? '' : `, ${who ? 'black' : 'white'} ${KIND[ch.toLowerCase()]}`}`; },
+        grab: i => canMove() && seatOf(snap.state.board[i]) === snap.state.turn && C.movesFrom(snap.state, i).length > 0,
+        tap,
+      });
 
-      const viewerSeat = () => (snap ? snap.viewer : 0);
-      const isFlipped = () => (flipped != null ? flipped : viewerSeat() === 1);
-      const sqAt = v => (isFlipped() ? 63 - v : v);
-      const shown = () => (review != null ? review.state : snap.state);
-      const interactive = () => snap && snap.canAct && review == null && !(ctx.thinking && ctx.thinking());
-
-      function applyLook() {
-        L = look();
-        const b = BOARDS[L.board] || BOARDS.blue;
-        root.style.setProperty('--sq-lt', b.lt);
-        root.style.setProperty('--sq-dk', b.dk);
-        root.className = `ch set-${L.pieces} colors-${L.colors}${L.coords ? '' : ' no-coords'}`;
-      }
-
-      function select(i) {
+      // ----------------------------------------------------------- your moves
+      function tap(i, how) {
+        if (back != null) { goTo(Infinity); return false; }
+        if (!canMove()) return false;
         const s = snap.state;
-        selFrom = i;
-        targets = i >= 0 ? C.movesFrom(s, i) : [];
-      }
-      const ownPiece = i => { const s = snap.state, c = s.board[i]; return c !== '.' && ((s.turn === 0) === (c === c.toUpperCase())); };
-
-      function tryMove(to) {
-        const hits = targets.filter(m => m.to === to);
-        if (!hits.length) return false;
-        if (hits.length > 1) { askPromo(hits); return true; }
-        commit(hits[0]);
-        return true;
-      }
-      function commit(m) {
-        selFrom = -1; targets = []; hint = null;
-        ctx.send({ from: m.from, to: m.to, promo: m.promo, at: ctx.now() });
-      }
-      function askPromo(hits) {
-        const white = snap.state.turn === 0;
-        promoEl.querySelector('.ch-promo-row').innerHTML = 'qrbn'.split('').map(p =>
-          `<button type="button" data-p="${p}" aria-label="${({ q: 'Queen', r: 'Rook', b: 'Bishop', n: 'Knight' })[p]}">${pieceHtml(white ? p.toUpperCase() : p, L.pieces)}</button>`).join('');
-        promoEl.hidden = false;
-        promoEl.onclick = e => {
-          if (e.target.closest('[data-a=cancel-promo]')) { promoEl.hidden = true; return; }
-          const b = e.target.closest('[data-p]');
-          if (!b) return;
-          promoEl.hidden = true;
-          commit(hits.find(x => x.promo === b.dataset.p));
-        };
-      }
-
-      // Tap or drag to move.
-      boardEl.addEventListener('pointerdown', e => {
-        const cell = e.target.closest('[data-v]');
-        if (!cell || !snap || (e.pointerType === 'mouse' && e.button !== 0)) return;
-        if (!interactive()) return;
-        const i = sqAt(+cell.dataset.v);
-        if (selFrom >= 0 && i !== selFrom && targets.some(m => m.to === i)) { e.preventDefault(); tryMove(i); return; }
-        if (ownPiece(i)) {
-          e.preventDefault();
-          const wasSel = selFrom === i;
-          select(i);
-          // A finger wobbles a little on a tap, so it only counts as a drag past 12px.
-          drag = { from: i, x: e.clientX, y: e.clientY, moved: false, wasSel, ghost: null, id: e.pointerId, slop: e.pointerType === 'mouse' ? 5 : 12 };
-          try { boardEl.setPointerCapture(e.pointerId); } catch (err) { /* ok */ }
-          paint();
-        } else { select(-1); paint(); }
-      });
-      boardEl.addEventListener('pointermove', e => {
-        if (!drag || e.pointerId !== drag.id) return;
-        const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-        if (!drag.moved && Math.hypot(dx, dy) < drag.slop) return;
-        if (!drag.moved) {
-          drag.moved = true;
-          const src = squares[isFlipped() ? 63 - drag.from : drag.from];
-          const pc = src.querySelector('.pc');
-          if (pc) {
-            const r = src.getBoundingClientRect();
-            const g = document.createElement('div');
-            g.className = `ch-ghost ${root.className}`;
-            g.style.width = r.width + 'px'; g.style.height = r.height + 'px'; g.style.fontSize = (r.width * 0.82) + 'px';
-            g.style.setProperty('--sq-lt', root.style.getPropertyValue('--sq-lt'));
-            g.innerHTML = pc.outerHTML;
-            document.body.appendChild(g);
-            drag.ghost = g; drag.w = r.width;
-            src.classList.add('lift');
-          }
+        if (sel >= 0 && i !== sel) {
+          const ways = C.movesFrom(s, sel).filter(m => m.to === i);
+          if (ways.length) { hint = ''; if (ways.length > 1) pick(ways); else go(ways[0]); return true; }
         }
-        if (drag.ghost) drag.ghost.style.transform = `translate(${e.clientX - drag.w / 2}px, ${e.clientY - drag.w / 2}px) scale(1.15)`;
-      });
-      const endDrag = e => {
-        if (!drag || (e && e.pointerId !== drag.id)) return;
-        const d = drag; drag = null;
-        if (d.ghost) d.ghost.remove();
-        squares.forEach(s => s.classList.remove('lift'));
-        if (d.moved && e && e.type === 'pointerup') {
-          const under = document.elementFromPoint(e.clientX, e.clientY);
-          const cell = under && under.closest && under.closest('.ch-board [data-v]');
-          if (cell && tryMove(sqAt(+cell.dataset.v))) return;
-        } else if (!d.moved && d.wasSel) { select(-1); }
+        if (how === 'drop') return false;
+        if (seatOf(s.board[i]) === s.turn) {
+          hint = '';
+          if (how === 'tap' && sel === i) sel = -1;
+          else if (C.movesFrom(s, i).length) { sel = i; if (how === 'tap') sfx('tap'); } else { sel = -1; board.nudge(i); hint = s.check ? 'You’re in check. Save your king!' : 'That piece can’t move.'; }
+        } else { sel = -1; hint = ''; }
         paint();
-      };
-      boardEl.addEventListener('pointerup', endDrag);
-      boardEl.addEventListener('pointercancel', endDrag);
-
-      reviewEl.addEventListener('click', e => {
-        const b = e.target.closest('[data-r]');
-        if (!b || !snap) return;
-        const total = (snap.state.moves || []).length;
-        let n = review != null ? review.n : total;
-        if (b.dataset.r === 'first') n = 0;
-        if (b.dataset.r === 'prev') n = Math.max(0, n - 1);
-        if (b.dataset.r === 'next') n = Math.min(total, n + 1);
-        if (b.dataset.r === 'last') n = total;
-        review = n === total && !C.over(snap.state) ? null : { n, state: replay(snap.state, n) };
-        selFrom = -1; targets = [];
+        return false;
+      }
+      // A pawn that reaches the far side turns into something better.
+      function pick(ways) {
+        picking = ways;
+        pickBox.hidden = !ways;
+        if (!ways) return;
+        board.peek([ways[0].from, ways[0].to]);
+        pickBox.lastElementChild.innerHTML = 'qrbn'.split('').map(t => `<button type="button" data-p="${t}" aria-label="${KIND[t]}">${pieceHtml(snap.state.turn ? t : t.toUpperCase(), sides)}</button>`).join('');
         paint();
+      }
+      function unpick() { if (picking) { pick(null); board.unpeek(); } }
+      pickBox.addEventListener('click', e => {
+        const b = e.target.closest('[data-p]'), ways = picking;
+        if (!ways) return;
+        if (b) { pick(null); go(ways.find(m => m.promo === b.dataset.p)); } else if (e.target === pickBox) { unpick(); paint(); }
+      });
+      function go(m) {
+        const s = snap.state, move = { from: m.from, to: m.to, promo: m.promo, at: ctx.now() };
+        sel = -1;
+        BL.buzz(8);
+        play(C.apply(s, move, s.turn), true);           // shown right away, then sent
+        paint();
+        Promise.resolve(ctx.send(move)).then(e => { if (e) ctx.toast(e); later(() => { if (back == null) play(snap.state, false, true); paint(); }, e ? 0 : 500); });
+      }
+      function play(s, early, settled) {
+        const ms = settled ? board.settle(s) : board.show(s, early), took0 = took;
+        took = s.captured.length;
+        if (ms < 0 || seen < 0 || s.moves.length <= seen) return;
+        later(() => sfx(took > took0 ? 'take' : 'place'), Math.max(0, ms - 20));
+        if (s.check && s.winner == null) later(() => sfx('lock'), ms + 90);
+        if (s.moves[s.moves.length - 1].promo) later(() => sfx('save'), ms + 60);
+        if (s.winner != null) { holdTill = Date.now() + ms + SHOW; later(ctx.redraw, ms + SHOW + 30); }
+        seen = s.moves.length;
+      }
+
+      // -------------------------------------------------------- looking back
+      function goTo(n) {
+        const all = snap.state.moves;
+        if (!all.length) return;
+        unpick();
+        sel = -1;
+        hint = '';
+        n = Math.max(0, Math.min(all.length, n));
+        back = n === all.length ? null : n;
+        if (back == null) board.show(snap.state);
+        else { let s = C.create(); for (let k = 0; k < n; k++) s = C.apply(s, all[k], s.turn); board.settle(s); }
+        paint();
+      }
+      el.addEventListener('click', e => {
+        const g = e.target.closest('[data-g]'), n = e.target.closest('[data-n]'), t = e.target.closest('[data-t]'), o = e.target.closest('[data-o]');
+        if (!snap) return;
+        const at = back == null ? snap.state.moves.length : back, them = ctx.names[1 - snap.viewer];
+        if (g) { sfx('tap'); goTo(at + (g.dataset.g === 'back' ? -1 : 1)); }
+        if (n) { sfx('tap'); goTo(+n.dataset.n); }
+        if (o) ctx.send(o.dataset.o === 'yes' ? { accept: true } : { decline: true });
+        if (!t) return;
+        if (t.dataset.t === 'turn') { flip = !turned(); board.turn(flip); coords(); paint(); }
+        if (t.dataset.t === 'draw') ctx.confirm('Offer a draw?', `${them} can take it or keep playing.`, 'Offer draw', () => ctx.send({ offer: true }));
+        if (t.dataset.t === 'resign') ctx.confirm('Resign this game?', `${ctx.names[1 - (ctx.local ? snap.state.turn : snap.viewer)]} gets the win.`, 'Resign', () => ctx.send({ resign: true }));
       });
 
-      toolsEl.addEventListener('click', async e => {
-        const b = e.target.closest('[data-t]');
-        if (!b || !snap) return;
-        const t = b.dataset.t;
-        if (t === 'flip') { flipped = !isFlipped(); paint(); }
-        if (t === 'review') {
-          if (review != null && !C.over(snap.state)) review = null;
-          else { const n = Math.max(0, (snap.state.moves || []).length - 1); review = { n, state: replay(snap.state, n) }; }
-          paint();
-        }
-        if (t === 'hint' && ctx.hint) {
-          b.disabled = true;
-          const m = await ctx.hint();
-          b.disabled = false;
-          if (m) { hint = m; select(m.from); paint(); }
-        }
-        if (t === 'takeback' && ctx.takeback) { review = null; hint = null; select(-1); ctx.takeback(); }
-        if (t === 'resign') ctx.confirm('Resign this game?', `${ctx.names[1 - viewerSeat()]} gets the win.`, 'Resign', () => ctx.send({ resign: true }));
-        if (t === 'draw') ctx.confirm('Offer a draw?', `${ctx.names[1 - viewerSeat()]} can accept or keep playing.`, 'Offer draw', () => ctx.send({ offer: true }));
-      });
-      offerEl.addEventListener('click', e => {
-        const b = e.target.closest('[data-o]');
-        if (b) ctx.send(b.dataset.o === 'accept' ? { accept: true } : { decline: true });
-      });
+      // -------------------------------------------------------------- drawing
+      function coords() {
+        const f = turned();
+        q('.cs-co').innerHTML = !look().coords ? '' : Array.from({ length: 8 }, (_, k) => `<i class="${k % 2 ? 'on-dk' : 'on-lt'}" style="top:${k * 12.5}%;left:0">${f ? k + 1 : 8 - k}</i><b class="${k % 2 ? 'on-lt' : 'on-dk'}" style="left:${k * 12.5}%;bottom:0">${'abcdefgh'[f ? 7 - k : k]}</b>`).join('');
+      }
+      const html = (box, s) => { if (box.was !== s) { box.innerHTML = s; box.was = s; } };
+      function tags() {
+        const s = snap.state, now = ctx.now(), up = ahead((board.state || s).board);
+        ctx.tags([0, 1].map(p => {
+          const left = C.clockLeft(s, p, now), u = up[p], name = p ? 'Black' : 'White', time = left == null ? null : clockText(left);
+          const plain = (ctx.names[p] === name ? '' : name) + (tv && u.by > 0 ? `, ${u.by} ahead` : ''), taken = `${time ? '' : u.up.split('').map(mini).join('')}${u.by > 0 ? ` +${u.by}` : ''}`;
+          // A phone hasn't the width for a clock beside the name, so it goes under it.
+          return { tag: tv ? plain : `${time ? `<em>${time}</em>` : ''}<span>${u.up ? taken : time ? '' : plain}</span>`, score: tv ? time : null, low: left != null && left < 20000 && s.winner == null };
+        }));
+      }
+      function paint() {
+        const s = board.state, live = snap.state, L = look(), mine = canMove(), over = live.winner != null, total = live.moves.length, at = back == null ? total : back;
+        const ways = sel >= 0 && mine && L.dots ? new Map(C.movesFrom(live, sel).map(m => [m.to, m])) : new Map(), last = s.last || {}, king = s.check ? s.board.indexOf(s.turn ? 'k' : 'K') : -1;
+        board.marks(i => (i === sel ? 'sel' : i === king ? 'check' : i === last.from || i === last.to ? 'last' : '') + (ways.has(i) ? (s.board[i] !== '.' || ways.get(i).ep ? ' cap' : ' dot') : ''));
+        root.classList.toggle('mine', mine);
+        root.classList.toggle('done', over && !tv && Date.now() >= holdTill);
+        // The king that lost lies down.
+        const lost = over && back == null && live.winner !== 'draw' ? s.board.indexOf(live.winner === 0 ? 'k' : 'K') : -1, k = lost < 0 ? null : board.piece(lost);
+        if (down !== k) { if (down) down.classList.remove('down'); down = k; if (k) later(() => { if (down === k) k.classList.add('down'); }, Math.max(0, holdTill - SHOW - Date.now()) + 120); }
+        ctx.title(back != null ? 'Looking back' : over && Date.now() < holdTill ? (live.result === 'checkmate' ? 'Checkmate!' : '') : !over && s.check ? 'Check!' : '');
 
-      // Clocks tick on screen, and either phone can call time when one runs out.
+        const other = ctx.mode === 'online' ? ctx.names[1 - snap.viewer] : '';
+        html(note, back != null ? `<span>Move ${at} of ${total}</span><button type="button" class="cs-pill" data-n="${total}">Back to the game</button>`
+          : !over && live.offer != null && other ? (live.offer === snap.viewer ? `<span>Draw offered. ${esc(other)} decides.</span>` : `<span>${esc(other)} offers a draw</span><button type="button" class="cs-pill" data-o="yes">Take it</button><button type="button" class="cs-pill off" data-o="no">Play on</button>`)
+            : `<span>${esc(hint)}</span>`);
+        if (tv) { [0, 1].forEach(p => html(q(`.cs-cap[data-s="${p}"]`), live.captured.split('').filter(ch => seatOf(ch) === 1 - p).sort((a, b) => WORTH[b.toLowerCase()] - WORTH[a.toLowerCase()]).map(ch => pieceHtml(ch, sides)).join(''))); tags(); return; }
+        html(list, total ? live.history.map((m, i) => `${i % 2 ? '' : `<b>${i / 2 + 1}.</b>`}<button type="button" data-n="${i + 1}"${i + 1 === at ? ' class="on"' : ''}>${san(m)}</button>`).join('') : '<span>White goes first</span>');
+        const cur = list.querySelector('.on');
+        if (cur && list.at !== at) list.scrollLeft = cur.offsetLeft - list.clientWidth / 2 + 24;
+        list.at = at;
+        q('[data-g=back]').disabled = at < 1;
+        q('[data-g=next]').disabled = back == null;
+        html(tools, `${ctx.mode === 'online' ? `<button type="button" data-t="draw" ${live.offer != null || total < 2 ? 'disabled' : ''}>${icon('draw')}Offer draw</button>` : ''}<button type="button" data-t="resign">${icon('resign')}Resign</button><button type="button" data-t="turn">${icon('turn')}Turn board</button>`);
+        tags();
+      }
+      function dress() {
+        const L = look();
+        sides = sidesOf(L.pieces, ctx.pieces.length > 1 ? ctx.pieces : [7, 4]);
+        root.setAttribute('style', colors(BOARDS[L.board]));
+        html(q('.cs-defs-box'), defs(sides));
+        coords();
+      }
+      const onLook = () => { if (!snap) return; dress(); board.redraw(); paint(); };
+      document.addEventListener('bl:look', onLook);
+
+      // The clocks tick here. Either phone calls time, and calls again if nobody heard.
       const tick = setInterval(() => {
-        if (!snap || !snap.state.clock || C.over(snap.state)) return;
-        paintClocks();
-        const s = snap.state, now = ctx.now();
-        if (s.clock.running && C.clockLeft(s, s.turn, now) <= 0 && flaggedAt !== s.moves.length) {
-          flaggedAt = s.moves.length;
-          ctx.send({ flag: true, at: now });
-        }
+        const s = snap && snap.state;
+        if (!s || !s.clock || s.winner != null) return;
+        tags();
+        const now = ctx.now(), left = C.clockLeft(s, s.turn, now);
+        if (tv || !s.clock.running) return;
+        if (left <= 0 && Date.now() - flagAt > 1800) { flagAt = Date.now(); ctx.send({ flag: true, at: now }); }
+        if (left > 0 && left < 10000 && snap.canAct && Date.now() - beep > 990) { beep = Date.now(); sfx('tick'); }
       }, 200);
 
-      function paintClocks() {
-        const s = snap.state, now = ctx.now();
-        for (const side of ['top', 'bottom']) {
-          const seat = side === 'bottom' ? (isFlipped() ? 1 : 0) : (isFlipped() ? 0 : 1);
-          const clk = root.querySelector(`.ch-bar[data-side="${side}"] .ch-clock`);
-          if (!s.clock) { clk.hidden = true; continue; }
-          clk.hidden = false;
-          const left = C.clockLeft(s, seat, now);
-          clk.textContent = fmtClock(left);
-          const running = s.clock.running && s.turn === seat && !C.over(s);
-          clk.classList.toggle('run', running);
-          clk.classList.toggle('low', left < 20000);
-          if (running && left < 10000 && seat === viewerSeat() && ctx.mode === 'online' && Date.now() - lastLowBeep > 1000) { lastLowBeep = Date.now(); sound('low'); }
-        }
-      }
-
-      function material(s) {
-        let w = 0, b = 0;
-        for (const ch of s.board) { if (ch === '.') continue; const v = VAL[ch.toLowerCase()]; if (ch === ch.toUpperCase()) w += v; else b += v; }
-        return w - b;
-      }
-      function capRow(captured, byWhite) {
-        // Pieces this side has taken (the other side's pieces).
-        const order = 'qrbnp';
-        return captured.split('').filter(c => (c === c.toLowerCase()) === byWhite)
-          .sort((a, b) => order.indexOf(a.toLowerCase()) - order.indexOf(b.toLowerCase()))
-          .map(c => `<i>${pieceHtml(c, L.pieces)}</i>`).join('');
-      }
-
-      function paint() {
-        if (!snap) return;
-        const live = snap.state, s = shown();
-        const last = s.last || {}, kingInCheck = s.check ? s.board.indexOf(s.turn === 0 ? 'K' : 'k') : -1;
-        const tset = new Map(targets.map(m => [m.to, m]));
-        squares.forEach((cell, v) => {
-          const i = sqAt(v), p = s.board[i], f = i % 8, r = Math.floor(i / 8);
-          let cls = 'sq ' + ((f + r) % 2 ? 'dk' : 'lt');
-          if (i === last.from || i === last.to) cls += ' last';
-          if (review == null && i === selFrom) cls += ' sel';
-          if (i === kingInCheck) cls += ' check';
-          if (review == null && L.dots && tset.has(i)) cls += p !== '.' || tset.get(i).ep ? ' cap' : ' dot';
-          if (review == null && hint && (i === hint.from || i === hint.to)) cls += ' hintsq';
-          if (cell.className !== cls) cell.className = cls;
-          const coord = (v % 8 === 0 ? `<em class="rk">${8 - r}</em>` : '') + (v >= 56 ? `<em class="fl">${'abcdefgh'[f]}</em>` : '');
-          const html = (p !== '.' ? pieceHtml(p, L.pieces) : '') + coord;
-          if (cell._html !== html) { cell.innerHTML = html; cell._html = html; }
-        });
-        boardEl.classList.toggle('can', interactive());
-        // Player bars: you at the bottom.
-        const diff = material(s);
-        for (const side of ['top', 'bottom']) {
-          const seat = side === 'bottom' ? (isFlipped() ? 1 : 0) : (isFlipped() ? 0 : 1);
-          const bar = root.querySelector(`.ch-bar[data-side="${side}"]`);
-          const adv = seat === 0 ? diff : -diff;
-          bar.querySelector('.ch-who').innerHTML = `<i class="dot-side ${seat === 0 ? 'w' : 'b'}"></i>${esc(ctx.names[seat] || (seat === 0 ? 'White' : 'Black'))}${ctx.mode === 'bot' && seat !== viewerSeat() && ctx.thinking && ctx.thinking() ? ' <small>thinking…</small>' : ''}`;
-          bar.querySelector('.ch-cap').innerHTML = capRow(s.captured || '', seat === 0) + (adv > 0 ? `<b>+${adv}</b>` : '');
-          bar.classList.toggle('turn', !C.over(live) && live.turn === seat && review == null);
-        }
-        paintClocks();
-        // Draw offer banner.
-        if (live.offer != null && !C.over(live) && ctx.mode === 'online') {
-          offerEl.hidden = false;
-          offerEl.innerHTML = live.offer === viewerSeat()
-            ? `<span>You offered a draw. Waiting for ${esc(ctx.names[1 - viewerSeat()])}.</span>`
-            : `<span>${esc(ctx.names[live.offer])} offers a draw.</span><button type="button" class="btn primary" data-o="accept">Accept</button><button type="button" class="btn" data-o="decline">Keep playing</button>`;
-        } else offerEl.hidden = true;
-        // Review bar.
-        const total = (live.moves || []).length;
-        reviewEl.hidden = !(review != null || C.over(live));
-        const at = review != null ? review.n : total;
-        reviewEl.querySelector('.ch-review-at').textContent = !total ? 'No moves yet' : at === 0 ? 'Start position' : `Move ${at} of ${total}`;
-        // Tools.
-        const over = C.over(live), tools = [];
-        if (!over && ctx.mode === 'bot') {
-          tools.push(['hint', 'Hint', '<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.3 1.1 2.2h5c0-.9.4-1.6 1.1-2.2A6 6 0 0 0 12 3Z"/>', !interactive()]);
-          tools.push(['takeback', 'Take back', '<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>', !(ctx.canTakeback && ctx.canTakeback())]);
-        }
-        if (!over && ctx.mode === 'online') tools.push(['draw', 'Offer draw', '<path d="M5 12h14M5 7h14M5 17h14"/>', live.offer != null || total < 2]);
-        tools.push(['flip', 'Flip', '<path d="M7 4v16M7 20l-3-3M7 20l3-3M17 20V4M17 4l-3 3M17 4l3 3"/>', false]);
-        if (!over) tools.push(['review', review != null ? 'Back to game' : 'Review', '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/>', total === 0]);
-        if (!over && ctx.mode !== 'local') tools.push(['resign', 'Resign', '<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>', false]);
-        toolsEl.innerHTML = tools.map(([t, label, icon, dis]) => `<button type="button" class="tool" data-t="${t}" ${dis ? 'disabled' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg><span>${label}</span></button>`).join('');
-        // Move list.
-        const h = live.history || [];
-        const pairs = [];
-        for (let k = 0; k < h.length; k += 2) pairs.push(`<span${review != null && (review.n === k + 1 || review.n === k + 2) ? ' class="cur"' : ''}><b>${k / 2 + 1}.</b> ${esc(h[k])}${h[k + 1] ? ' ' + esc(h[k + 1]) : ''}</span>`);
-        const mv = root.querySelector('.ch-moves');
-        mv.innerHTML = pairs.join('') || '<span class="muted">White moves first</span>';
-        const cur = mv.querySelector('.cur');
-        if (cur) cur.scrollIntoView({ block: 'nearest', inline: 'center' }); else mv.scrollLeft = mv.scrollWidth;
-      }
-
-      applyLook();
-      const onLook = () => { applyLook(); squares.forEach(c => { c._html = null; }); paint(); };
-      document.addEventListener('bl:chesslook', onLook);
-
       return {
-        render(s) {
-          const prev = snap ? snap.state : null;
-          snap = s;
-          const len = (s.state.moves || []).length;
-          if (!prev || len !== lastLen || prev.turn !== s.state.turn) { select(-1); promoEl.hidden = true; if (review && !C.over(s.state)) review = null; }
-          if (prev && len > lastLen && lastLen >= 0) {
-            const st = s.state, lastCap = (st.captured || '').length > (prev.captured || '').length;
-            sound(C.over(st) ? 'end' : st.check ? 'check' : lastCap ? 'capture' : 'move');
-            hint = null;
-            flaggedAt = -1;
-          } else if (prev && !C.over(prev) && C.over(s.state)) sound('end');
-          lastLen = len;
+        shrinks: true, holdMs: SHOW + 900,
+        holdResult: () => Date.now() < holdTill,
+        render(sn) {
+          const first = !snap, was = snap && snap.state;
+          snap = sn;
+          if (first) { dress(); took = sn.state.captured.length; }
+          if (was && was.moves.length !== sn.state.moves.length) { if (back != null) back = null; if (!board.ahead(sn.state)) { unpick(); sel = -1; hint = ''; } }
+          if (sn.state.winner != null) { back = null; unpick(); }
+          const swung = board.turn(turned());
+          if (first || swung) coords();
+          if (back == null) play(sn.state, false);
+          if (first) seen = sn.state.moves.length;
           paint();
         },
-        refresh() { paint(); },
-        destroy() { clearInterval(tick); document.removeEventListener('bl:chesslook', onLook); if (drag && drag.ghost) drag.ghost.remove(); },
+        refresh: onLook,
+        destroy() { dead = true; clearInterval(tick); document.removeEventListener('bl:look', onLook); },
       };
     },
   };

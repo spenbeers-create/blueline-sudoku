@@ -16,7 +16,7 @@
   const MAX_HOLD = 20000; // most extra time typing can add in one turn, so nobody stalls forever
   const BONUS = 'abcdefghiklmnoprstuvwy';   // every letter except j, q, x, z
   const LONG = 6;           // a word this long earns a life (unless the room turns it off)
-  let dict = null, dictArr = null, dictP = null, prompts = null, common = null;
+  let dict = null, dictP = null, prompts = null;
 
   function hash(str) { let h = 2166136261; for (let i = 0; i < str.length; i++) h = Math.imul(h ^ str.charCodeAt(i), 16777619); return h >>> 0; }
   function lists() {
@@ -58,6 +58,29 @@
     pl.letters = BONUS.split('').filter(ch => have.has(ch)).join('');
     return gained;
   }
+  // Someone left the room: they're out, and nobody waits for them.
+  function dropOut(s, m, p, st) {
+    s.players[p].lives = 0;
+    (s.out = s.out || []).push(p);
+    logIt(s, { p, left: true });
+    s.lives = s.players.map(x => x.lives);
+    const left = alive(s);
+    if (left.length <= 1) { s.winner = left.length ? left[0] : 'draw'; return s; }
+    if (s.variant === 'last') {
+      if (left.filter(i => !(s.done || {})[i]).length > 1) return s;
+      s.round++; s.n++;
+      s.done = {};
+      s.roundStart = m.at + PAUSE;
+      s.deadline = s.roundStart + (st.limit || 12000);
+    } else {
+      if (s.turn !== p) return s;
+      s.turn = nextAlive(s, p);
+      s.n++;
+      s.fuseEnd = Math.max(s.fuseEnd, m.at + GRACE);
+    }
+    s.prompt = promptFor(s.seed, s.n, st.difficulty);
+    return s;
+  }
   function applyLast(s, m, p, st) {
     s.done = s.done || {};
     let losers = null;
@@ -98,21 +121,20 @@
 
   const logic = {
     id: 'fuse', name: 'Short Fuse', category: 'words', kind: 'turns', live: true, local: true,
-    blurb: 'Type a word with the letters before the fuse burns out. Play with friends or bots.',
+    blurb: 'Type a word with the letters before the fuse burns out.',
     LIVES: 3, PAUSE, BONUS, GRACE, KEEP, MAX_HOLD, LONG,
-    setDictionary(words) { dict = words instanceof Set ? words : new Set(words); dictArr = null; },
-    setCommon(words) { common = words; },
+    setDictionary(words) { dict = words instanceof Set ? words : new Set(words); },
     hasDictionary: () => !!dict,
     loadDictionary(url = 'data/dictionary.txt') {
       if (dict) return Promise.resolve();
       if (!dictP) {
         dictP = fetch(url).then(r => { if (!r.ok) throw new Error('dictionary'); return r.text(); })
-          .then(t => { dict = new Set(t.split('\n').filter(Boolean)); dictArr = null; })
+          .then(t => { dict = new Set(t.split(/\r?\n/).filter(Boolean)); })
           .catch(e => { dictP = null; throw e; });
       }
       return dictP;
     },
-    // opts: players [{name, bot?}] (or a count), seed, first, lives, maxLives, difficulty, minFuse
+    // opts: players [{name}] (or a count), seed, first, lives, maxLives, difficulty, minFuse
     create(opts = {}) {
       const seed = String(opts.seed || Math.random());
       const lives = Math.min(5, Math.max(1, +opts.lives || 3));
@@ -126,7 +148,7 @@
       return {
         seed, settings, variant: opts.variant === 'last' ? 'last' : 'pass', done: {}, deadline: 0,
         round: 1, n: 0, prompt: promptFor(seed, 0, settings.difficulty), used: [],
-        players: names.map(p => ({ name: String(p.name || 'Player').slice(0, 20), bot: p.bot || 0, lives, letters: '', words: 0, best: '' })),
+        players: names.map(p => ({ name: String(p.name || 'Player').slice(0, 20), lives, letters: '', words: 0, best: '' })),
         out: [],                         // seats in the order they ran out of lives
         lives: names.map(() => lives),   // kept for older two-player screens
         turn: first, started: false, fuseEnd: 0, roundStart: 0, log: [], winner: null, last: null,
@@ -143,6 +165,7 @@
       const rest = s.players.map((_, i) => i).filter(i => !out.includes(i)).sort((a, b) => s.players[b].lives - s.players[a].lives);
       return rest.concat(out);
     },
+    ranking: s => logic.standings(s).map(i => { const p = s.players[i]; return { seat: i, note: p.lives > 0 ? `${p.lives} ${p.lives === 1 ? 'life' : 'lives'} left` : `${p.words || 0} word${p.words === 1 ? '' : 's'}` }; }),
     problem(s, word) {
       const w = clean(word);
       if (w.length < 2) return 'Type a word first.';
@@ -155,6 +178,7 @@
     legal(s, m, p) {
       if (!m || s.winner != null) return false;
       if (m.start) return !s.started;
+      if (m.gone) return s.started && s.players.length > 1 && !!s.players[p] && s.players[p].lives > 0;
       // Typing on your turn keeps the fuse lit so you can finish your word.
       if (m.typing) return s.variant !== 'last' && s.started && p === s.turn && m.at >= (s.roundStart || 0) - 300 && m.at < s.fuseEnd && (s.heldN !== s.n || (s.held || 0) < MAX_HOLD);
       if (s.variant === 'last') {
@@ -183,6 +207,7 @@
         s.fuseEnd = end;
         return s;
       }
+      if (m.gone) return dropOut(s, m, p, st);
       if (s.variant === 'last') return applyLast(s, m, p, st);
       if (m.word != null) {
         const w = clean(m.word);
@@ -222,21 +247,6 @@
       if (s.winner === 'draw') return 'Nobody made it.';
       if (s.winner != null) return `${names[s.winner] || s.players[s.winner].name} is the last one standing.`;
       return `${names[s.turn] || s.players[s.turn].name} has the fuse`;
-    },
-    // A word for a bot to play: common words first, then the full dictionary.
-    botWord(s, rand) {
-      const k = s.prompt, used = new Set(s.used);
-      const scan = arr => {
-        const hits = [], n = arr.length, from = Math.floor(rand() * n);
-        for (let i = 0; i < n && hits.length < 300; i++) {
-          const w = arr[(from + i) % n];
-          if (w.length > k.length && w.length <= 12 && w.includes(k) && !used.has(w)) hits.push(w);
-        }
-        return hits.length ? hits[Math.floor(rand() * hits.length)] : null;
-      };
-      if (common) { const w = scan(common); if (w && dict && dict.has(w)) return w; }
-      if (!dictArr && dict) dictArr = Array.from(dict);
-      return dictArr ? scan(dictArr) : null;
     },
     promptFor, fuseFor, PAUSE_MS: PAUSE,
   };

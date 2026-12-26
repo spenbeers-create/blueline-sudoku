@@ -3,6 +3,7 @@
    anyone can reveal it, and after a short look at the results anyone can move on.
    Moves carry `at` (the shared clock), so every phone and the TV agree.
      {start, at} · {answer, round, at} · {reveal, round, at} · {next, round, at}
+     {gone, at}: they left the room, so nobody waits for them until they answer again.
    A game supplies: setup(opts, rand) -> extra state, valid(s, answer), reveal(s) to
    score the round, done(s) -> winner or null, advance(s) to load the next question. */
 (function (root) {
@@ -17,7 +18,7 @@
   }
   const clone = s => JSON.parse(JSON.stringify(s));
   const inGame = (s, p) => !!s.players[p] && !s.players[p].out;
-  const waiting = s => s.players.map((x, i) => i).filter(i => inGame(s, i) && !(String(i) in s.answers));
+  const waiting = s => s.players.map((x, i) => i).filter(i => inGame(s, i) && !s.players[i].gone && !(String(i) in s.answers));
 
   function make(def) {
     const logic = {
@@ -45,6 +46,7 @@
         if (!m || s.winner != null) return false;
         if (m.start) return !s.started;
         if (!s.started || typeof m.at !== 'number') return false;
+        if (m.gone) return inGame(s, p) && !s.players[p].gone;
         if (m.answer != null) return logic.canAct(s, p) && m.round === s.round && m.at >= s.askedAt - 300 && (!s.time || m.at <= s.deadline + GRACE) && def.valid(s, m.answer);
         if (m.reveal) return s.phase === 'ask' && m.round === s.round && (!waiting(s).length || (!!s.time && m.at >= s.deadline));
         if (m.next) return s.phase === 'reveal' && m.round === s.round && m.at >= s.revealUntil;
@@ -59,7 +61,8 @@
           s.deadline = s.time ? s.askedAt + s.time : 0;
           return s;
         }
-        if (m.answer != null) { s.answers[String(p)] = m.answer; return s; }
+        if (m.gone) { s.players[p].gone = true; return s; }
+        if (m.answer != null) { s.answers[String(p)] = m.answer; delete s.players[p].gone; return s; }
         if (m.reveal) {
           def.reveal(s);
           s.phase = 'reveal';

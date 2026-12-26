@@ -1,8 +1,9 @@
-// Lucky Seven rules, 2 to 8 players, and bots: node tools/test-lucky.js
+// Lucky Seven rules, 2 to 8 players: node tools/test-lucky.js
 const L = require('../js/games/lucky.js');
+const AUTO = require('../js/auto.js');
 let fails = 0;
 const ok = (c, m) => { if (!c) { fails++; console.log('  FAIL', m); } };
-const players = (n, bot) => Array.from({ length: n }, (_, i) => ({ name: 'P' + i, bot: bot || 0 }));
+const players = n => Array.from({ length: n }, (_, i) => ({ name: 'P' + i }));
 const cardsIn = s => s.deck.length + s.out.length + s.hands.reduce((a, h) => a + h.n.length + h.m.length + (h.life ? 1 : 0), 0)
   + s.todo.reduce((a, t) => a + (t.k === 'ask' ? 1 : t.held.length), 0);
 // A fixed position: hands given directly, and `next` is the order cards will come.
@@ -108,10 +109,10 @@ ok(!L.legal(setup([{}, { n: [9] }], ['8']), { stay: true }, 0), 'no staying with
 let rounds = 0, games = 0;
 for (let g = 0; g < 600; g++) {
   const n = 2 + (g % 7);
-  let s = L.create({ seed: 'g' + g, players: players(n, 1), goal: [100, 200, 300][g % 3], first: g });
+  let s = L.create({ seed: 'g' + g, players: players(n), goal: [100, 200, 300][g % 3], first: g });
   let steps = 0;
   while (!L.over(s) && steps++ < 6000) {
-    const all = L.legalMoves(s), m = g % 2 ? all[Math.floor(Math.random() * all.length)] : L.botMove(s, s.turn, 1 + (steps % 3));
+    const all = L.legalMoves(s), m = g % 2 ? all[Math.floor(Math.random() * all.length)] : AUTO.pick('lucky', s, s.turn);
     if (!all.length || !L.legal(s, m, s.turn)) { ok(false, `illegal move ${JSON.stringify(m)}`); break; }
     const before = JSON.stringify(s), nx = L.apply(s, m, s.turn);
     if (JSON.stringify(s) !== before) { ok(false, 'apply changed the old state'); break; }
@@ -125,28 +126,10 @@ for (let g = 0; g < 600; g++) {
 }
 console.log(`${games} games, ${(rounds / games).toFixed(1)} rounds each on average`);
 
-// Bots: each level should beat the one below it, one against one
-for (const [a, b] of [[2, 1], [3, 1], [3, 2]]) {
-  let w = 0; const N = 2000;
-  for (let g = 0; g < N; g++) {
-    const seat = g % 2;
-    let s = L.create({ seed: `b${a}${b}${g}`, players: players(2), first: (g >> 1) % 2 });
-    while (!L.over(s)) s = L.apply(s, L.botMove(s, s.turn, s.turn === seat ? a : b), s.turn);
-    if (s.winner === seat) w++;
-  }
-  console.log(`level ${a} beat level ${b} in ${((100 * w) / N).toFixed(1)}% of ${N}`);
-  ok(w / N > 0.52, `level ${a} should beat level ${b}`);
-}
-// Bots may count cards but never see the order
+// How everyone did
 {
-  let same = true;
-  for (let g = 0; g < 300; g++) {
-    let s = L.create({ seed: 'peek' + g, players: players(3) });
-    for (let k = 0; k < g % 12 && !L.over(s); k++) s = L.apply(s, L.botMove(s, s.turn, 2, () => 0.5), s.turn);
-    const t = JSON.parse(JSON.stringify(s)); t.deck.reverse();
-    for (const lv of [1, 2, 3]) if (JSON.stringify(L.botMove(s, s.turn, lv, () => 0.5)) !== JSON.stringify(L.botMove(t, t.turn, lv, () => 0.5))) same = false;
-  }
-  ok(same, 'bots do not peek at the deck order');
+  const s = setup([{ n: [12] }, { n: [9] }, { n: [8] }], [], { total: [40, 120, 90] }), r = L.ranking(s);
+  ok(r.map(x => x.seat).join() === '1,2,0' && r[0].note === '120', 'highest total first');
 }
 console.log(fails ? `${fails} failure(s)` : 'All Lucky Seven checks passed');
 process.exit(fails ? 1 : 0);

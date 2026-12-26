@@ -5,6 +5,7 @@ require('../js/games/rounds.js');
 const ML = require('../js/games/moreless.js');
 const MU = require('../js/games/measure.js');
 const HEIGHTS = require('../js/games/measure-data.js');
+const ART = require('../js/games/measure-art.js');
 let fails = 0;
 const ok = (c, m) => { if (!c) { fails++; console.log('  FAIL', m); } };
 const players = n => Array.from({ length: n }, (_, i) => ({ name: 'P' + i }));
@@ -15,7 +16,10 @@ const players = n => Array.from({ length: n }, (_, i) => ({ name: 'P' + i }));
   ok(d.items.length >= 200, `More or Less has plenty of topics (${d.items.length})`);
   ok(d.items.every(x => x.t && x.v > 0 && ML.CATS[x.c]), 'every topic has a name, a category and views');
   ok(new Set(d.items.map(x => x.t)).size === d.items.length, 'no duplicate topics');
-  ok(HEIGHTS.length >= 90 && HEIGHTS.every(x => x.t && x.v > 0 && x.e), `Measure Up heights look right (${HEIGHTS.length})`);
+  ok(HEIGHTS.length >= 60 && HEIGHTS.every(x => x.id && x.t && x.v > 0), `Measure Up heights look right (${HEIGHTS.length})`);
+  const undrawn = HEIGHTS.filter(x => !ART[x.id]).map(x => x.id), unused = Object.keys(ART).filter(k => !HEIGHTS.some(x => x.id === k));
+  ok(!undrawn.length && !unused.length, `every thing has a drawing, and every drawing is used (${undrawn} / ${unused})`);
+  ok(HEIGHTS.every(x => !/\d/.test(x.t)), 'no name gives a number away');
   ok(new Set(HEIGHTS.map(x => x.t)).size === HEIGHTS.length, 'no duplicate heights');
 }
 
@@ -109,6 +113,23 @@ function playOut(nPlayers, chooser, seed) {
     if (!MU.over(solo)) solo = MU.apply(solo, { next: true, round: solo.round, at: solo.revealUntil }, -1);
   }
   ok(solo.winner === 'done' && solo.players[0].score > 0 && !solo.results.guesses[0].closest, 'solo ends with a score and no closest bonus');
+}
+// Leaving: nobody waits for you, and coming back is fine.
+for (const [name, G, good] of [['More or Less', ML, () => 'more'], ['Measure Up', MU, s => MU.current(s).tgt.v]]) {
+  let s = G.create({ seed: 'gone' + name, players: players(3), rounds: 5, lives: 3 });
+  s = G.apply(s, { start: true, at: 0 }, 0);
+  const at = s.askedAt + 100;
+  s = G.apply(s, { gone: true, at }, 2);
+  ok(G.waiting(s).join() === '0,1' && !G.legal(s, { gone: true, at }, 2), `${name}: nobody waits for someone who left`);
+  s = G.apply(s, { answer: good(s), round: 1, at }, 0);
+  s = G.apply(s, { answer: good(s), round: 1, at }, 1);
+  ok(G.legal(s, { reveal: true, round: 1, at: at + 1 }, -1), `${name}: the round ends once everyone still here is in`);
+  s = G.apply(G.apply(s, { reveal: true, round: 1, at: at + 1 }, -1), { next: true, round: 1, at: at + 60000 }, -1);
+  ok(G.legal(s, { answer: good(s), round: 2, at: s.askedAt + 10 }, 2), `${name}: they can answer if they come back`);
+  s = G.apply(s, { answer: good(s), round: 2, at: s.askedAt + 10 }, 2);
+  ok(!s.players[2].gone, `${name}: and then they count again`);
+  const rk = G.ranking(s);
+  ok(rk.length === 3 && new Set(rk.map(x => x.seat)).size === 3 && rk.every(x => x.note && !/undefined|NaN/.test(x.note)), `${name}: everyone is on the result list`);
 }
 console.log(fails ? `${fails} failure(s)` : 'All quiz checks passed');
 process.exit(fails ? 1 : 0);

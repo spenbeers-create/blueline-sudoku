@@ -1,194 +1,124 @@
-/* Checkers screen: both players with their piece color, what's left and what
-   they've taken; the board turned so your pieces are at the bottom. Tap a piece to
-   see where it can go, tap a square to move; for a double jump, tap each landing
-   in turn. A note says when you have to jump. Bot games get Undo and Hint.
-   Look (checkersLook): piece colors, board, move dots, sounds. */
+/* Checkers' table. Your pieces are at the bottom, in your own color and shape. Tap a piece
+   to see where it can go, or drag it there. When there's only one way to keep jumping it
+   carries on by itself. Pieces that have to jump light up. */
 (() => {
   'use strict';
-  const V = window.BLViews, G = window.BLGames, BL = window.BL;
-  const K = () => G.checkers;
-  const esc = s => String(s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
-  const SETS = {
-    classic: { name: 'Red and black', c: ['#C8312A', '#26292F'] },
-    ocean: { name: 'Blue and white', c: ['#2F6BF0', '#F2F4F8'] },
-    wood: { name: 'Maple and walnut', c: ['#E2B979', '#6B4428'] },
-    candy: { name: 'Pink and teal', c: ['#EC5C9F', '#18A8A8'] },
-    gold: { name: 'Gold and silver', c: ['#D9A21B', '#AAB4C4'] },
-  };
+  const BL = window.BL, UI = window.BLUI, K = window.BLGames.checkers;
+  const two = (a, b) => `linear-gradient(135deg, ${a} 50%, ${b} 50%)`;
+  // lt, dk: the squares. fr: the frame.
   const BOARDS = {
-    green: { name: 'Tournament', lt: '#EEE6CC', dk: '#4E7A4A' },
-    wood: { name: 'Wood', lt: '#F0D9B5', dk: '#A67550' },
-    blue: { name: 'Blueline', lt: '#E8EDF5', dk: '#6F86AE' },
-    slate: { name: 'Midnight', lt: '#AEB9CC', dk: '#3B4762' },
-    red: { name: 'Parlor', lt: '#F3E1CF', dk: '#8E3B36' },
+    green: { name: 'Green', lt: '#F1E9CC', dk: '#3E8257', fr: '#23452F' }, wood: { name: 'Wood', lt: '#F3D8A9', dk: '#AD6238', fr: '#7A3A1E' },
+    blue: { name: 'Blue', lt: '#E4EBFB', dk: '#4467C6', fr: '#26397E' }, red: { name: 'Red', lt: '#F8E4D3', dk: '#BA3C34', fr: '#701C1A' }, slate: { name: 'Night', lt: '#96A2C2', dk: '#35426A', fr: '#141B35' },
   };
-  const look = () => Object.assign({ set: 'classic', board: 'green', dots: true, sound: true }, BL.store.get('checkersLook', {}));
-  const CROWN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18h18l-1.5-9-4.5 4-3-7-3 7-4.5-4L3 18Z"/></svg>';
-  const pieceHtml = ch => (ch === '.' ? '' : `<span class="ck-pc p${K().owner(ch)}${K().isKing(ch) ? ' king' : ''}">${K().isKing(ch) ? CROWN : ''}</span>`);
-  function applyLook(el, L = look()) {
-    const set = SETS[L.set] || SETS.classic, b = BOARDS[L.board] || BOARDS.green;
-    el.style.setProperty('--ck0', set.c[0]);
-    el.style.setProperty('--ck1', set.c[1]);
-    el.style.setProperty('--ck-lt', b.lt);
-    el.style.setProperty('--ck-dk', b.dk);
-  }
+  for (const b of Object.values(BOARDS)) b.c = two(b.lt, b.dk);
+  const look = () => { const L = Object.assign({ board: 'green', dots: true }, BL.store.get('checkersLook', {})); if (!BOARDS[L.board]) L.board = 'green'; return L; };
+  const colors = b => `--lt:${b.lt};--dk:${b.dk};--fr:${b.fr}`;
+  const SHOW = 1500;
 
-  let audio = null;
-  function sound(kind) {
-    if (!look().sound) return;
-    try {
-      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
-      if (audio.state === 'suspended') audio.resume();
-      const t0 = audio.currentTime;
-      const knock = (at, freq, vol) => {
-        const len = Math.floor(audio.sampleRate * 0.06), buf = audio.createBuffer(1, len, audio.sampleRate), d = buf.getChannelData(0);
-        for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 4);
-        const src = audio.createBufferSource(), f = audio.createBiquadFilter(), g = audio.createGain();
-        src.buffer = buf; f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = 2.5; g.gain.value = vol;
-        src.connect(f).connect(g).connect(audio.destination); src.start(t0 + at);
-      };
-      const tone = (f, at, dur, vol) => {
-        const o = audio.createOscillator(), g = audio.createGain();
-        o.type = 'triangle'; o.frequency.setValueAtTime(f, t0 + at);
-        g.gain.setValueAtTime(0.0001, t0 + at); g.gain.exponentialRampToValueAtTime(vol, t0 + at + 0.01);
-        g.gain.exponentialRampToValueAtTime(0.0001, t0 + at + dur);
-        o.connect(g).connect(audio.destination); o.start(t0 + at); o.stop(t0 + at + dur + 0.02);
-      };
-      if (kind === 'move') knock(0, 1200, 0.9);
-      else if (kind === 'capture') { knock(0, 900, 1); knock(0.07, 700, 0.8); }
-      else if (kind === 'king') { knock(0, 1200, 0.8); tone(784, 0.05, 0.15, 0.08); tone(1047, 0.15, 0.2, 0.08); }
-      else if (kind === 'win') [523, 659, 784, 1047].forEach((f, i) => tone(f, i * 0.09, 0.22, 0.09));
-      else if (kind === 'lose') [392, 330, 262].forEach((f, i) => tone(f, i * 0.13, 0.25, 0.07));
-    } catch (e) { /* no sound */ }
-  }
+  // A thick disc, with a second one and a crown on top for a king.
+  const slab = (p, y) => `<circle cx="50" cy="${y + 8}" r="40" fill="${UI.color(p)}"/><circle cx="50" cy="${y + 8}" r="40" fill="#0C1A3E" fill-opacity="0.45"/><circle cx="50" cy="${y}" r="40" fill="${UI.color(p)}"/><circle cx="50" cy="${y}" r="33" fill="none" stroke="#0C1A3E" stroke-opacity="0.2" stroke-width="5"/>`;
+  const pieceHtml = (p, king) => `<svg viewBox="0 0 100 100"><ellipse cx="50" cy="62" rx="42" ry="36" fill="#0C1A3E" fill-opacity="0.22"/>${slab(p, 48)}${king
+    ? `${slab(p, 36)}<path d="M27 50l-5-27 14.5 10L50 15l13.5 18L78 23l-5 27Z" fill="#FFD23F" stroke="#0C1A3E" stroke-width="4" stroke-linejoin="round"/>`
+    : `<path d="${UI.shape(p)}" transform="translate(28 26) scale(1.1)" fill="#0C1A3E" fill-opacity="0.26"/><path d="M27 27A32 32 0 0 1 52 16" fill="none" stroke="#FFFFFF" stroke-opacity="0.65" stroke-width="5" stroke-linecap="round"/>`}</svg>`;
 
-  V.checkers = {
-    SETS, BOARDS, look, pieceHtml, applyLook, sound, CROWN,
+  window.BLViews.checkers = {
+    look, BOARDS,
+    preview() {
+      const mine = +BL.settings.piece || 0, them = mine === 1 ? 0 : 1, at = { 1: [them, 0], 3: [them, 0], 8: [mine, 1], 12: [mine, 0] };
+      return `<div class="bd-pre" style="${colors(BOARDS[look().board])}">${Array.from({ length: 15 }, (_, i) => { const x = at[i]; return `<span class="sq ${(Math.floor(i / 5) + (i % 5)) % 2 ? 'dk' : 'lt'}">${x ? pieceHtml(x[0], x[1]) : ''}</span>`; }).join('')}</div>`;
+    },
     mount(el, ctx) {
-      el.innerHTML = `
-        <div class="ck">
-          <div class="ck-bar" data-side="top"><i class="ck-chip"></i><span><b></b><small></small></span><span class="ck-took"></span></div>
-          <div class="ck-board" role="grid" aria-label="Checkers board">${Array.from({ length: 64 }, (_, v) => `<button type="button" class="ck-sq" data-v="${v}" tabindex="-1"></button>`).join('')}</div>
-          <div class="ck-bar" data-side="bottom"><i class="ck-chip"></i><span><b></b><small></small></span><span class="ck-took"></span></div>
-          <p class="ck-note" aria-live="polite"></p>
-          <div class="ck-tools" hidden>
-            <button type="button" class="tool" data-t="undo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg><span>Undo</span></button>
-            <button type="button" class="tool" data-t="hint"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.3 1.1 2.2h5c0-.9.4-1.6 1.1-2.2A6 6 0 0 0 12 3Z"/></svg><span>Hint</span></button>
-          </div>
-        </div>`;
-      const root = el.querySelector('.ck'), boardEl = el.querySelector('.ck-board'), note = el.querySelector('.ck-note'), tools = el.querySelector('.ck-tools');
-      const squares = Array.from(boardEl.children);
-      let snap = null, sel = null, hint = null, hintT = 0, seenMoves = -1, seenOver = false;
-      // The viewer's pieces sit at the bottom: seat 1 sees the board turned round.
-      const flip = () => !!snap && ctx.mode !== 'local' && snap.viewer === 1;
-      const sqAt = v => (flip() ? 63 - v : v);
-      const busy = () => !!(ctx.thinking && ctx.thinking());
-      const canMove = () => !!snap && snap.canAct && !busy() && snap.state.winner == null;
-      const matching = prefix => K().legalMoves(snap.state).filter(m => prefix.every((x, i) => m.path[i] === x));
-
-      function tap(i) {
-        if (!canMove()) return;
-        const s = snap.state, me = s.turn;
-        if (sel) {
-          const next = matching(sel.concat(i));
-          if (next.length) {
-            const path = sel.concat(i);
-            const done = next.find(m => m.path.length === path.length);
-            if (done && next.length === 1) { sel = null; hint = null; ctx.send({ path }); BL.buzz && BL.buzz(8); return; }
-            sel = path;                       // part of a longer jump: keep going
-            paint();
-            return;
-          }
-        }
-        if (K().owner(s.board[i]) === me) {
-          const ms = K().movesFrom(s, i);
-          if (!ms.length) { note.textContent = K().mustCapture(s) ? 'You have to jump. Pick a piece that can.' : 'That piece can’t move.'; sel = null; paint(); return; }
-          sel = sel && sel.length === 1 && sel[0] === i ? null : [i];
-          note.textContent = '';
-          paint();
-          return;
-        }
-        sel = null;
-        paint();
-      }
-      boardEl.addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b) tap(sqAt(+b.dataset.v)); });
-      tools.addEventListener('click', async e => {
-        const t = e.target.closest('[data-t]');
-        if (!t || t.disabled) return;
-        if (t.dataset.t === 'undo') { sel = null; hint = null; ctx.takeback && ctx.takeback(); return; }
-        if (t.dataset.t === 'hint' && ctx.hint) {
-          t.disabled = true; note.textContent = 'Thinking…';
-          const mv = await ctx.hint();
-          t.disabled = false; note.textContent = '';
-          if (mv && mv.path) { hint = mv.path; sel = null; paint(); clearTimeout(hintT); hintT = setTimeout(() => { hint = null; paint(); }, 3500); }
-        }
+      const tv = ctx.mode === 'tv';
+      el.innerHTML = '<div class="ck"><div class="ck-box"></div><p class="ck-note" role="status"></p></div>';
+      const root = el.firstElementChild, note = el.querySelector('.ck-note');
+      let snap = null, sel = null, seen = -1, holdTill = 0, dead = false;
+      const sfx = n => { if (tv || !ctx.quiet()) UI.sfx(n); };
+      const later = (fn, ms) => setTimeout(() => { if (!dead) fn(); }, ms);
+      const canMove = () => !tv && !!snap && snap.canAct && snap.state.winner == null && !board.ahead(snap.state);
+      const matching = path => K.legalMoves(snap.state).filter(m => path.every((x, i) => m.path[i] === x));
+      const board = window.BLBoard(el.querySelector('.ck-box'), {
+        label: 'Checkers board',
+        cells: s => s.board.split('').map(ch => (ch === '.' ? '' : pieceHtml(ctx.pieces[K.owner(ch)], K.isKing(ch)))),
+        step(s) {
+          const { path, caps } = s.last, col = i => i % 8, row = i => Math.floor(i / 8), inside = (x, a, b) => x > Math.min(a, b) && x < Math.max(a, b);
+          return { path, jump: caps.length > 0, takes: caps.map(i => ({ i, k: Math.max(1, path.findIndex((p, k) => k && inside(row(i), row(path[k - 1]), row(p)) && Math.abs(row(i) - row(p)) === Math.abs(col(i) - col(p)) && Math.abs(row(i) - row(path[k - 1])) === Math.abs(col(i) - col(path[k - 1])))) })) };
+        },
+        name(s, i) { const ch = s.board[i], who = K.owner(ch); return `Row ${Math.floor(i / 8) + 1}, column ${(i % 8) + 1}${who < 0 ? '' : `, ${ctx.names[who]}${K.isKing(ch) ? ', king' : ''}`}`; },
+        grab: i => canMove() && (sel && sel.length > 1 ? sel[sel.length - 1] === i : K.owner(snap.state.board[i]) === snap.state.turn && K.movesFrom(snap.state, i).length > 0),
+        tap,
       });
-      const onLook = () => paint();
-      document.addEventListener('bl:checkerslook', onLook);
+
+      function tap(i, how) {
+        if (!canMove()) return false;
+        const s = snap.state;
+        if (sel && i !== sel[sel.length - 1]) {
+          const all = matching(sel), next = all.filter(m => m.path[sel.length] === i), ways = next.length ? next : all.filter(m => m.path[m.path.length - 1] === i);
+          if (ways.length === 1 || (ways.length && !next.length)) { go(ways[0].path); return true; }
+          if (ways.length) { sel = sel.concat(i); board.peek(sel); sfx('place'); say('Tap where it jumps next'); paint(); return true; }
+        }
+        if (sel && sel.length > 1) {                  // halfway through a jump: only a tap elsewhere calls it off
+          if (how === 'tap' && i !== sel[sel.length - 1]) { sel = null; board.unpeek(); say(''); paint(); }
+          return false;
+        }
+        if (how === 'drop') return false;
+        if (K.owner(s.board[i]) === s.turn) {
+          if (how === 'tap' && sel) { const same = sel[0] === i; sel = null; if (same) { paint(); return false; } }
+          if (K.movesFrom(s, i).length) { sel = [i]; say(''); if (how === 'tap') sfx('tap'); } else { board.nudge(i); say(K.mustCapture(s) ? 'You have to jump. Pick a piece that can.' : 'That piece can’t move.'); }
+        } else sel = null;
+        paint();
+        return false;
+      }
+      function go(path) {
+        const s = snap.state;
+        sel = null;
+        say('');
+        BL.buzz(8);
+        play(K.apply(s, { path }, s.turn), true);       // shown right away, then sent
+        paint();
+        Promise.resolve(ctx.send({ path })).then(e => { if (e) ctx.toast(e); later(() => { play(snap.state, false, true); paint(); }, e ? 0 : 500); });
+      }
+      function play(s, ahead, settled) {
+        const ms = settled ? board.settle(s) : board.show(s, ahead);
+        if (ms < 0 || seen < 0 || s.moves.length <= seen) return ms;
+        const { caps, crowned, path } = s.last;
+        if (caps.length && ms) path.slice(1).forEach((x, k) => later(() => sfx(k === path.length - 2 ? 'take' : 'place'), ((k + 1) * ms) / (path.length - 1) - 20)); else later(() => sfx(caps.length ? 'take' : 'place'), Math.max(0, ms - 20));
+        if (crowned) later(() => sfx('save'), ms + 60);
+        if (s.winner != null) { holdTill = Date.now() + ms + SHOW; later(ctx.redraw, ms + SHOW + 30); }
+        seen = s.moves.length;
+        return ms;
+      }
+      function say(text) { if (note.textContent !== text) note.textContent = text; }
 
       function paint() {
-        if (!snap) return;
-        const s = snap.state, L = look(), over = s.winner != null;
-        applyLook(root, L);
-        const last = s.last || {}, lastSet = new Set(last.path || []), caps = new Set(last.caps || []);
-        const targets = new Set(), path = sel ? new Set(sel) : new Set();
-        if (sel && canMove()) for (const m of matching(sel)) if (m.path.length > sel.length) targets.add(m.path[sel.length]);
-        const hintSet = new Set(hint || []);
-        const movable = new Set();
-        if (canMove() && !sel) for (const m of K().legalMoves(s)) movable.add(m.path[0]);
-        squares.forEach((cell, v) => {
-          const i = sqAt(v), r = Math.floor(i / 8), c = i % 8, dark = (r + c) % 2 === 1;
-          let ch = s.board[i];
-          // While picking a multi-jump, show the piece at its latest landing.
-          if (sel && sel.length > 1) { if (i === sel[0]) ch = '.'; if (i === sel[sel.length - 1]) ch = s.board[sel[0]]; }
-          let cls = 'ck-sq ' + (dark ? 'dk' : 'lt');
-          if (lastSet.has(i)) cls += ' last';
-          if (caps.has(i) && s.moves.length !== seenMoves) cls += ' gone';
-          if (sel && i === sel[sel.length - 1]) cls += ' sel';
-          else if (path.has(i)) cls += ' trail';
-          if (targets.has(i)) cls += L.dots ? ' dot' : ' target';
-          if (hintSet.has(i)) cls += ' hint';
-          if (movable.has(i) && K().mustCapture(s)) cls += ' must';
-          if (cell.className !== cls) cell.className = cls;
-          const html = pieceHtml(ch);
-          if (cell._html !== html) { cell.innerHTML = html; cell._html = html; }
-        });
-        boardEl.classList.toggle('can', canMove());
-        // Players
-        const names = ctx.names, local = ctx.mode === 'local';
-        for (const side of ['top', 'bottom']) {
-          const seat = side === 'bottom' ? (flip() ? 1 : 0) : (flip() ? 0 : 1);
-          const bar = el.querySelector(`.ck-bar[data-side="${side}"]`);
-          const left = K().pieces(s, seat), you = !local && seat === snap.viewer;
-          bar.querySelector('.ck-chip').className = `ck-chip p${seat}`;
-          bar.querySelector('b').textContent = (names[seat] || (seat === 0 ? 'Player 1' : 'Player 2')) + (you && names[seat] !== 'You' ? ' (you)' : '');
-          let st = `${left.men + left.kings} piece${left.men + left.kings === 1 ? '' : 's'}${left.kings ? `, ${left.kings} king${left.kings === 1 ? '' : 's'}` : ''}`;
-          if (over) st = s.winner === seat ? 'Wins!' : s.winner === 'draw' ? 'Draw' : st;
-          else if (s.turn === seat) st = ctx.mode === 'bot' && !you ? (busy() ? 'Thinking…' : 'Their move') : you || local ? 'Your move' : 'Their move';
-          bar.querySelector('small').textContent = st;
-          bar.classList.toggle('turn', !over && s.turn === seat);
-          bar.classList.toggle('won', over && s.winner === seat);
-          const took = (s.taken || [0, 0])[seat];
-          bar.querySelector('.ck-took').innerHTML = took ? `${Array.from({ length: Math.min(took, 12) }, () => `<i class="p${1 - seat}"></i>`).join('')}` : '';
-        }
-        if (!over && canMove() && !note.textContent) note.textContent = K().mustCapture(s) ? 'You have to jump this turn.' : '';
-        if (!canMove()) note.textContent = '';
-        const isBot = ctx.mode === 'bot';
-        tools.hidden = !isBot || over;
-        if (isBot) {
-          tools.querySelector('[data-t=undo]').disabled = !(ctx.canTakeback && ctx.canTakeback());
-          tools.querySelector('[data-t=hint]').disabled = !canMove();
-        }
-        // Sounds
-        if (seenMoves >= 0 && s.moves.length > seenMoves) sound(last.crowned ? 'king' : (last.caps || []).length ? 'capture' : 'move');
-        if (over && !seenOver && seenMoves >= 0) sound(s.winner === 'draw' ? 'move' : local || s.winner === snap.viewer ? 'win' : 'lose');
-        seenMoves = s.moves.length;
-        seenOver = over;
+        const s = board.state, L = look(), mine = canMove(), must = mine && !sel && K.mustCapture(snap.state) ? new Set(K.legalMoves(snap.state).map(m => m.path[0])) : null;
+        const to = new Set(), last = new Set(s.last ? s.last.path : []);
+        if (sel && mine && L.dots) for (const m of matching(sel)) if (m.path.length > sel.length) to.add(m.path[sel.length]);
+        board.marks(i => (sel && sel.includes(i) ? (i === sel[sel.length - 1] ? 'sel' : 'last') : last.has(i) ? 'last' : '') + (to.has(i) ? ' dot' : '') + (must && must.has(i) ? ' must' : ''));
+        root.classList.toggle('mine', mine);
+        root.classList.toggle('done', !tv && snap.state.winner != null && Date.now() >= holdTill);
+        if (mine && !sel && !note.textContent && must) say('You have to jump this turn');
+        if (!mine) say('');
+        ctx.tags([0, 1].map(p => { const n = K.pieces(s, p); return { tag: `${n.men + n.kings} left${n.kings ? `, ${n.kings} king${n.kings === 1 ? '' : 's'}` : ''}` }; }));
       }
+      const dress = () => root.setAttribute('style', colors(BOARDS[look().board]));
+      const onLook = () => { dress(); if (snap) paint(); };
+      document.addEventListener('bl:look', onLook);
+      dress();
+
       return {
-        render(sn) { if (snap && sn.state !== snap.state) sel = null; snap = sn; note.textContent = ''; paint(); },
-        refresh() { paint(); },
-        destroy() { clearTimeout(hintT); document.removeEventListener('bl:checkerslook', onLook); },
+        shrinks: true, holdMs: SHOW + 900,
+        holdResult: () => Date.now() < holdTill,
+        render(sn) {
+          const first = !snap, was = snap && snap.state;
+          snap = sn;
+          if (was && was.moves.length !== sn.state.moves.length && sel) { sel = null; board.unpeek(); }
+          board.turn(!tv && !ctx.local && sn.viewer === 1);
+          play(sn.state, false);
+          if (first) seen = sn.state.moves.length;
+          paint();
+        },
+        refresh() { if (snap) { board.redraw(); paint(); } },
+        destroy() { dead = true; document.removeEventListener('bl:look', onLook); },
       };
     },
   };

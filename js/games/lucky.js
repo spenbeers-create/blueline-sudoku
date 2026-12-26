@@ -140,12 +140,12 @@
     id: 'lucky', name: 'Lucky Seven', category: 'cards', kind: 'turns', shared: true,
     blurb: 'Flip or stay. Match a number and you bust. Seven different ones is the jackpot.',
     BONUS, GOAL, MAX, CARD_NAMES, fullDeck, isNum, points, active, targets,
-    // opts: players [{name, bot?}] or a count, seed, first, goal
+    // opts: players [{name}] or a count, seed, first, goal
     create(opts = {}) {
       const seed = String(opts.seed || Math.random());
       const list = Array.isArray(opts.players) ? opts.players : Array.from({ length: +opts.players || 2 }, (_, i) => ({ name: `Player ${i + 1}` }));
-      const players = list.slice(0, MAX).map(p => ({ name: String(p.name || 'Player').slice(0, 20), bot: p.bot || 0 }));
-      while (players.length < 2) players.push({ name: `Player ${players.length + 1}`, bot: 0 });
+      const players = list.slice(0, MAX).map(p => ({ name: String(p.name || 'Player').slice(0, 20) }));
+      while (players.length < 2) players.push({ name: `Player ${players.length + 1}` });
       const n = players.length;
       const s = {
         seed, shuffles: 0, deck: shuffle(fullDeck(), rng(seed)), out: [], players, goal: +opts.goal || GOAL,
@@ -196,51 +196,8 @@
       return [{ hit: true }, { stay: true }].filter(m => logic.legal(s, m, s.turn));
     },
 
-    // The chance that the next card busts this hand, counting the cards still unseen.
-    risk(s, p) {
-      const h = s.hands[p], left = s.deck.length ? s.deck : s.out;
-      return left.length ? left.filter(c => isNum(c) && h.n.includes(+c)).length / left.length : 0;
-    },
-    // A move for a bot. Easy goes by feel. Normal knows roughly when to stop. Hard
-    // counts which cards are left (never their order) and watches the scores.
-    botMove(s, p, level, rand = Math.random) {
-      if (s.phase === 'tally') return { next: true, round: s.round };
-      const h = s.hands[p], pick = a => a[Math.floor(rand() * a.length)];
-      const ask = logic.asking(s);
-      if (ask) {
-        const to = targets(s), foes = to.filter(i => i !== p);
-        if (level <= 1 || !foes.length) return { to: pick(foes.length && rand() < 0.8 ? foes : to) };
-        const best = (list, score) => list.slice().sort((a, b) => score(b) - score(a))[0];
-        if (ask.c === 'L') return { to: best(foes, i => -s.total[i] - points(s.hands[i])) };
-        if (ask.c === 'F') return { to: best(foes, i => (s.total[i] * 40) / s.goal - points(s.hands[i])) };
-        // Three more cards suit a nearly empty hand, and hurt a nearly full one.
-        if (h.n.length <= (h.life ? 3 : 1)) return { to: p };
-        const hurt = i => (s.hands[i].life ? 0.3 : 1) * s.hands[i].n.reduce((a, n) => a + n, 0) + s.total[i] * 0.05;
-        return { to: best(foes, hurt) };
-      }
-      if (!logic.legal(s, { stay: true }, p)) return { hit: true };
-      const now = points(h);
-      if (level <= 1) return rand() < (now < 12 ? 0.95 : now < 22 ? 0.65 : now < 32 ? 0.35 : 0.12) ? { hit: true } : { stay: true };
-      if (h.life) return { hit: true };
-      if (level === 2) return now < 22 + rand() * 8 && h.n.length < 6 ? { hit: true } : { stay: true };
-      const foes = s.hands.map((x, i) => i).filter(i => i !== p);
-      const mine = s.total[p] + now, theirs = Math.max(...foes.map(i => s.total[i] + points(s.hands[i])));
-      // Someone else has the game won if I stop here, so keep going.
-      if (theirs >= s.goal && mine <= theirs) return { hit: true };
-      const left = s.deck.length ? s.deck : s.out, dbl = h.m.includes('x2') ? 2 : 1, sum = h.n.reduce((a, n) => a + n, 0);
-      let ev = 0;
-      for (const c of left) {
-        if (isNum(c)) ev += h.n.includes(+c) ? -now : +c * dbl + (h.n.length === 6 ? BONUS : 0);
-        else if (c === 'x2') ev += sum;
-        else if (c[0] === '+') ev += +c.slice(1);
-        else if (c === 'L') ev += 5;
-      }
-      ev /= left.length || 1;
-      // Safely past the goal and in front: take it.
-      if (mine >= s.goal && mine > theirs) ev -= 4;
-      return ev > 0 ? { hit: true } : { stay: true };
-    },
-
+    // Everyone in order, highest total first.
+    ranking: s => s.total.map((t, i) => ({ seat: i, note: String(t), t })).sort((a, b) => b.t - a.t).map(({ seat, note }) => ({ seat, note })),
     summary(s, names) {
       if (s.winner == null) return `Round ${s.round}`;
       const order = s.total.map((t, i) => i).filter(i => i !== s.winner).sort((a, b) => s.total[b] - s.total[a]);
