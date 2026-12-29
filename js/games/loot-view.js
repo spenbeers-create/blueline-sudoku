@@ -30,12 +30,13 @@
   function cardHtml(c) {
     const [bg, pic] = ART[c], [name, v] = L.CARDS[c], ink = pale(c) ? K : W;
     return `<svg class="hfc" viewBox="0 0 60 84" role="img" aria-label="${name}, ${L.money(v)}"><rect width="60" height="84" rx="8" fill="#FFFFFF"/><rect x="3" y="3" width="54" height="78" rx="6" fill="${bg}"/>
-      <text x="30" y="12" font-size="13" fill="${ink}">${L.money(v)}</text><g transform="translate(0 2)">${pic}</g>${L.wild(c) ? `<rect x="9" y="58" width="42" height="17" rx="8.500" fill="#FFCC3E"/><text x="30" y="67" font-size="12.500" fill="${K}">Wild</text>` : `<text x="30" y="69" font-size="${name.length > 10 ? 8.5 : 11.5}" fill="${ink}">${name}</text>`}</svg>`;
+      <text x="30" y="12" font-size="13" fill="${ink}">${L.money(v)}</text><g transform="translate(4.500 8.500) scale(.85)">${pic}</g>${L.wild(c) ? `<rect x="9" y="58" width="42" height="17" rx="8.500" fill="#FFCC3E"/><text x="30" y="67" font-size="12.500" fill="${K}">Wild</text>` : `<text x="30" y="69" font-size="${name.length > 10 ? 8.5 : 11.5}" fill="${ink}">${name}</text>`}</svg>`;
   }
   const HANDPRINT = '<path d="M20 50V32a3.500 3.500 0 0 1 7 0V24a3.500 3.500 0 0 1 7 0v2a3.500 3.500 0 0 1 7 0v5a3.500 3.500 0 0 1 7 0V46c0 9-5 14-13 14-7 0-10-3-13-8L14 43c-2-4 3-6 5-3Z" fill="#C8E05A"/>';
   const backHtml = () => `<svg class="hfc" viewBox="0 0 60 84" aria-hidden="true"><rect width="60" height="84" rx="8" fill="#FFFFFF"/><rect x="3" y="3" width="54" height="78" rx="6" fill="#33430F"/><g transform="translate(-1 0)">${HANDPRINT}</g></svg>`;
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const the = k => L.CARDS[k][0].toLowerCase();
+  const GRAB = '<svg class="hf-grab" viewBox="0 0 40 24" aria-hidden="true"><path d="M4 12H33M24 4l9 8-9 8" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   const LOCK = '<svg class="hf-lock" viewBox="0 0 20 20" aria-hidden="true"><path d="M6 9V6.500a4 4 0 0 1 8 0V9" fill="none" stroke="currentColor" stroke-width="2.400"/><rect x="4" y="9" width="12" height="8.500" rx="2" fill="currentColor"/></svg>';
 
   window.BLViews.loot = {
@@ -45,9 +46,11 @@
       el.innerHTML = `
         <div class="hf${tv ? ' tv' : ''}">
           <div class="hf-table">
+            <div class="hf-felt"></div>
             <div class="hf-seats"></div>
-            <div class="hf-mid"><div class="hf-deck"><span class="c"></span><em></em></div><button type="button" class="hf-pile" aria-label="Discards"></button></div>
-            <div class="hf-duel" hidden><h3></h3><div class="hf-pot"></div><p></p></div>
+            <div class="hf-mid"><div class="hf-deck"><span class="c"></span><i></i><i></i><i></i><em></em></div><button type="button" class="hf-pile" aria-label="Discards"></button></div>
+            <div class="hf-dim"></div>
+            <div class="hf-duel" hidden><div class="hf-vs"></div><h3></h3><div class="hf-pot"></div><p></p></div>
             <p class="hf-prompt" role="status"></p>
           </div>
           ${tv ? '' : `<div class="hf-me">
@@ -80,10 +83,10 @@
         const w = table.clientWidth, h = table.clientHeight;
         if (!shown || !w || !h) return;
         const n = shown.hands.length, others = tv ? n : n - 1, wide = w > h * 1.2, few = others <= 2 ? 1.3 : others <= 3 ? 1.12 : 1;
-        const u = tv ? clamp(Math.min(w / 880, h / 480), 0.8, 4) * 1.1 : wide ? clamp(Math.min(w / 660, h / 340) * few, 0.6, 1.8) : clamp(Math.min(w / 390, h / 400) * few, 0.72, 1.7);
+        const u = tv ? clamp(Math.min(w / 880, h / 480), 0.8, 4) * 1.1 : wide ? clamp(Math.min(w / 660, h / 340), 0.6, 1.8) : clamp(Math.min(w / 390, h / 400) * few, 0.72, 1.7);
         table.style.setProperty('--u', `${u.toFixed(3)}px`);
         table.style.setProperty('--cw', `${(tv ? h * 0.15 : Math.min(w * 0.18, h * (wide ? 0.27 : 0.2))).toFixed(1)}px`);
-        table.style.setProperty('--my', tv ? '47%' : wide ? '70%' : others < 3 ? '68%' : '62%');
+        table.style.setProperty('--my', tv ? '47%' : wide ? '76%' : others < 3 ? '68%' : '62%');
         Array.from(seatBox.children).forEach((cell, i) => {
           const [x, y] = tv ? UI.ring(i, n) : i === front ? [50, 112] : UI.around((i - front - 1 + n) % n, others, wide);
           cell.style.left = `${x}%`;
@@ -96,7 +99,11 @@
         const W = hand.clientWidth, short = window.innerHeight < 480;
         if (W) hand.style.setProperty('--hw', `${clamp(Math.min((W - 30) / 4, window.innerHeight * (short ? 0.24 : 0.135)), 44, 124).toFixed(1)}px`);
       }
-      const setHtml = (x, max = 3) => x.c.slice(-max).map(c => `<span class="c">${cardHtml(c)}</span>`).join('');
+      // A stack: the top set in full, and the edges of the ones underneath.
+      const stackHtml = (pile, max = 3) => {
+        const under = pile.slice(Math.max(0, pile.length - 4), -1).reverse();
+        return `${under.map((x, i) => `<u style="--k:${i + 1};background:${ART[x.k][0]}"></u>`).join('')}${L.top(pile).c.slice(-max).map(c => `<span class="c">${cardHtml(c)}</span>`).join('')}`;
+      };
 
       // --------------------------------------------------------------- drawing
       const myTurn = () => !tv && !busy && snap.canAct && snap.state.winner == null && snap.state.phase !== 'tally' && !(ctx.local && coverFor !== front);
@@ -113,8 +120,9 @@
           const f = flags[i] && flags[i].till > Date.now() ? flags[i] : null, p = shown.piles[i], x = L.top(p), dueling = shown.duel && shown.duel.from === i;
           put(box.children[0], `${UI.piece(ctx.pieces[i], name(i))}${f ? `<em class="l7-flag ${f.tone}">${esc(f.text)}</em>` : ''}`);
           put(box.children[1], `<b>${esc(name(i))}</b>${s.round > 1 || over ? `<small>${L.money(s.total[i])}</small>` : ''}`);
-          put(box.children[2], x && !dueling ? setHtml(x) : '<i></i>');
-          put(box.children[3], dueling ? '' : x ? `${p.length === 1 ? LOCK : ''}${L.money(L.setWorth(x))}<span>${plural(p.length, 'set')}</span>` : 'No sets');
+          put(box.children[2], x && !dueling ? stackHtml(p) : '<i></i>');
+          put(box.children[3], dueling ? '' : x ? `${p.length === 1 ? LOCK : ''}<b>${L.money(L.setWorth(x))}</b>` : '');
+          box.children[3].classList.toggle('safe', p.length === 1);
           const target = mine && i !== front && !!using(c => ({ steal: i, card: c }));
           box.className = `l7-seat hf-seat${!busy && !over && s.phase !== 'tally' && s.turn === i ? ' on' : ''}${!tv && i === front ? ' front' : ''}${over && s.winner === i ? ' won' : ''}${target ? ' target' : ''}`;
           if (!tv) box.setAttribute('aria-label', `${name(i)}${x ? `, top set ${the(x.k)}, ${L.money(L.setWorth(x))}` : ''}`);
@@ -150,7 +158,7 @@
         sizeHand();
         put(q('.hf-row .l7-tok'), UI.piece(ctx.pieces[front], name(front)));
         const own = shown.piles[front], x = L.top(own), theirs = shown.duel && shown.duel.from === front, f = flags[front] && flags[front].till > Date.now() ? flags[front] : null;
-        put(mineBox, x && !theirs ? `<span class="hf-set">${setHtml(x)}</span><small>${own.length === 1 ? LOCK : ''}${plural(own.length, 'set')}<b>${L.money(L.pileWorth(own))}</b></small>` : theirs ? '' : '<small>No sets yet</small>');
+        put(mineBox, x && !theirs ? `<span class="hf-set">${stackHtml(own)}</span><small><b>${L.money(L.pileWorth(own))}</b>${own.length === 1 ? LOCK : ''}${plural(own.length, 'set')}</small>` : theirs ? '' : '<span class="hf-set none"></span><small>No sets yet</small>');
         const d = s.duel, them = d && name(front === d.by ? d.from : d.by), stuck = stealing && !s.hands[front].some(c => L.fits(c, d.k)), anyTarget = mine && p && (canPair(p, cards) || pickup || s.piles.some((_, j) => legal({ steal: j, card: p.c })));
         put(say, f ? `<em class="l7-flag ${f.tone}">${esc(f.text)}</em>` : over || s.phase === 'tally' ? '' : stealing ? (front === d.from ? `<b>${esc(them)} wants your ${the(d.k)}!</b><small>${stuck ? 'You’ve got nothing to block it with' : 'Block it with a match or a wild'}</small>` : `<b>${esc(them)} blocked you!</b><small>${stuck ? 'You’ve got nothing left to play' : 'Play another match, or give up'}</small>`)
           : mine ? (p ? `<b>${L.CARDS[p.c][0]}</b><small>${anyTarget ? 'Tap something it matches' : 'Nothing matches. Throw it away?'}</small>` : `<b>Your move</b><small>${hand.querySelector('.ok') ? 'Tap a card, then what it matches' : 'No matches. Pick a card to throw away'}</small>`)
@@ -169,18 +177,20 @@
         table.classList.toggle('dueling', !!d);
         if (!d) { duel.dataset.k = ''; return; }
         const set = L.top(shown.piles[d.from]) || { c: [] }, total = L.setWorth(set) + d.c.reduce((t, c) => t + L.worth(c), 0);
-        put(duel.children[0], `${you(d.by) ? 'You want' : `${esc(name(d.by))} wants`} ${you(d.from) ? 'your' : `${esc(name(d.from))}’s`} ${the(d.k)}`);
+        const now = !busy && snap.state.phase === 'steal' ? snap.state.turn : -1;
+        put(duel.children[0], [d.by, d.from].map(i => `<span class="${now === i ? 'on' : ''}">${UI.piece(ctx.pieces[i], name(i))}<b>${esc(you(i) ? 'You' : name(i))}</b></span>`).join(GRAB));
+        put(duel.children[1], `${you(d.by) ? 'You want' : `${esc(name(d.by))} wants`} ${you(d.from) ? 'your' : `${esc(name(d.from))}’s`} ${the(d.k)}`);
         const count = set.c.length + d.c.length;
         duel.style.setProperty('--n', Math.max(3, count));
-        put(duel.children[1], set.c.map(c => `<span class="c">${cardHtml(c)}</span>`).join('') + d.c.map((c, i) => { const who = i % 2 ? d.from : d.by; return `<span class="c in" data-j="${i}">${cardHtml(c)}<i>${UI.piece(ctx.pieces[who], name(who))}</i></span>`; }).join(''));
-        put(duel.children[2], `<b>${L.money(total)}</b> to the winner`);
+        put(duel.children[2], set.c.map(c => `<span class="c">${cardHtml(c)}</span>`).join('') + d.c.map((c, i) => { const who = i % 2 ? d.from : d.by; return `<span class="c in" data-j="${i}">${cardHtml(c)}<i>${UI.piece(ctx.pieces[who], name(who))}</i></span>`; }).join(''));
+        put(duel.children[3], `<b>${L.money(total)}</b> to whoever plays last`);
       }
       function paintTally() {
         const s = snap.state, on = !busy && s.phase === 'tally' && (s.winner == null || tv);
         tally.hidden = !on;
         if (!on) { tally.dataset.html = ''; return; }
-        const rows = s.total.map((t, i) => ({ i, t })).sort((a, b) => b.t - a.t);
-        put(tally, `<h2>${s.winner != null ? 'The final count' : `Round ${s.round}`}</h2><ol>${rows.map(({ i, t }) => `<li>${UI.piece(ctx.pieces[i], name(i))}<b>${esc(name(i))}</b><i>+${L.money(s.gain[i])}</i><em>${L.money(t)}</em></li>`).join('')}</ol>
+        const rows = s.total.map((t, i) => ({ i, t })).sort((a, b) => b.t - a.t), far = Math.max(s.goal, rows[0].t, 1);
+        put(tally, `<h2>${s.winner != null ? 'The final count' : `Round ${s.round}`}</h2><ol>${rows.map(({ i, t }) => `<li class="${you(i) ? 'me' : ''}">${UI.piece(ctx.pieces[i], name(i))}<b>${esc(name(i))}</b><i>+${L.money(s.gain[i])}</i><em>${L.money(t)}</em><u><s style="width:${((t / far) * 100).toFixed(1)}%;--was:${t ? ((t - s.gain[i]) / t).toFixed(3) : 0};background:${UI.color(ctx.pieces[i])}"></s></u></li>`).join('')}</ol>
           <p>${s.goal > 1 ? `First past ${L.money(s.goal)} wins.` : 'It’s a tie, so play one more.'}</p>${tv ? '' : '<button type="button" class="btn big gold" data-a="deal">Deal the next round</button>'}`);
       }
       function flag(i, text, tone, ms = 1500) { flags[i] = { text, tone, till: Date.now() + ms }; setTimeout(() => { if (!dead) paint(); }, ms + 30); }

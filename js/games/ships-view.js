@@ -9,22 +9,34 @@
 
   // ----------------------------------------------------------- the pictures
   // A ship from above, pointing right, len squares long.
-  function hull(len) {
-    const w = len * Z, m = Z / 2, guns = Array.from({ length: len - 1 }, (_, i) => (i + 1) * Z - (len > 3 ? 4 : 0)).filter(x => x < w - 26);
-    return `<path d="M10 7H${w - 28}Q${w - 8} 9 ${w - 3} ${m}Q${w - 8} ${Z - 9} ${w - 28} ${Z - 7}H10Q4 ${Z - 7} 4 ${Z - 13}V13Q4 7 10 7Z" fill="#C9D4E4"/><path d="M12 12H${w - 29}Q${w - 16} 14 ${w - 12} ${m}Q${w - 16} ${Z - 14} ${w - 29} ${Z - 12}H12Q9 ${Z - 12} 9 ${Z - 15}V15Q9 12 12 12Z" fill="#8795B2"/>
-      ${guns.map((x, i) => (i === Math.floor((guns.length - 1) / 2) && len > 2 ? `<rect x="${x - 12}" y="13" width="24" height="14" rx="4" fill="#EEF3FA"/><rect x="${x - 4}" y="16" width="9" height="8" rx="2" fill="#EA4F3B"/>` : `<circle cx="${x}" cy="${m}" r="6" fill="#4B5877"/><path d="M${x} ${m}h13" stroke="#4B5877" stroke-width="3.500" stroke-linecap="round"/>`)).join('')}`;
+  function hull(len, sunk) {
+    const w = len * Z, [out, side, deck, line, gun, lit, top] = sunk ? ['#0B1526', '#1A2740', '#2C3852', '#243049', '#1A2740', '#35425F', '#3A4765'] : ['#17233F', '#7D8DAF', len === 5 ? '#59688C' : '#E2C08D', len === 5 ? '#FFFFFF' : '#C79D66', '#46547A', '#A9B7D3', '#F2F6FC'];
+    const body = (a, b) => `M${9 + a} ${8 + a}H${w - 34}C${w - 18 - a} ${8 + a} ${w - 6 - a * 2} 15 ${w - 2 - a * 2.6} 20C${w - 6 - a * 2} 25 ${w - 18 - a} ${32 - a} ${w - 34} ${32 - a}H${9 + a}C${5 + a} ${32 - a} ${3 + a} ${29 - b} ${3 + a} ${25 - b}V${15 + b}C${3 + a} ${11 + b} ${5 + a} ${8 + a} ${9 + a} ${8 + a}Z`;
+    const turret = (x, d = 1) => `<g transform="translate(${x} 20) scale(${d} 1)"><path d="M5-3.500H20M5 3.500H20" stroke="${out}" stroke-width="3.200" stroke-linecap="round"/><rect x="-8" y="-8" width="16" height="16" rx="5.500" fill="${gun}"/><rect x="-5" y="-5" width="8" height="10" rx="3" fill="${lit}"/></g>`;
+    const bridge = (x, l) => `<rect x="${x}" y="12" width="${l}" height="16" rx="4" fill="${top}"/><rect x="${x + l - 7}" y="14" width="4" height="12" rx="1.500" fill="${gun}"/>`;
+    const stack = x => `<circle cx="${x}" cy="20" r="5" fill="${out}"/><circle cx="${x}" cy="20" r="3" fill="${sunk ? gun : '#EA4F3B'}"/>`;
+    const jet = (x, y) => `<path d="M${x} ${y - 1.200}h5l3-4h2l-1 4h3l2 1.200-2 1.200h-3l1 4h-2l-3-4h-5Z" fill="${top}"/>`;
+    const more = len === 5 ? `<path d="M14 20H${w - 22}" stroke="${line}" stroke-width="2.200" stroke-dasharray="9 7"/>${jet(24, 14)}${jet(48, 26)}${jet(76, 14)}<rect x="104" y="10.500" width="30" height="8" rx="2.500" fill="${top}"/><circle cx="112" cy="14.500" r="2.400" fill="${sunk ? gun : '#EA4F3B'}"/>${jet(146, 26)}`
+      : len === 4 ? `${turret(24, -1)}${bridge(52, 28)}${stack(46)}${turret(94)}${turret(121)}` : len === 3 ? `${turret(22, -1)}${bridge(44, 24)}${stack(38)}${turret(82)}` : `${bridge(24, 18)}${stack(17)}<path d="M50 20h10" stroke="${out}" stroke-width="3" stroke-linecap="round"/><circle cx="50" cy="20" r="4.500" fill="${gun}"/>`;
+    return `${sunk ? '' : `<path d="${body(0, 0)}" fill="none" stroke="#fff" stroke-width="7" opacity=".28"/>`}<path d="${body(0, 0)}" fill="${out}"/><path d="${body(1.8, 0)}" fill="${side}"/><path d="${body(4.6, 1)}" fill="${deck}"/>${more}`;
   }
-  const shipAt = (x, n, cls, i) => { const c = x.at % n, r = Math.floor(x.at / n); return `<g class="sh-ship ${cls}" data-s="${i}" transform="translate(${c * Z} ${r * Z})${x.v ? ` translate(${Z} 0) rotate(90)` : ''}"><rect width="${x.len * Z}" height="${Z}" fill="transparent"/><g>${hull(x.len)}</g></g>`; };
+  const shipAt = (x, n, cls, i) => { const down = cls.includes('down'), c = x.at % n, r = Math.floor(x.at / n); return `<g class="sh-ship ${cls}" data-s="${i}" transform="translate(${c * Z} ${r * Z})${x.v ? ` translate(${Z} 0) rotate(90)` : ''}"><rect width="${x.len * Z}" height="${Z}" fill="transparent"/><g>${hull(x.len, down)}</g></g>`; };
   const mid = (k, n) => [(k % n) * Z + Z / 2, Math.floor(k / n) * Z + Z / 2];
   const FIRE = '<path d="M0-15C3-8 11-5 11 4A11 11 0 0 1-11 4C-11-1-7-3-6-8-3-7-1-10 0-15Z" fill="#FF7A2F"/><path d="M0-4C2 0 6 1 6 6A6 6 0 0 1-6 6C-6 2-2 1 0-4Z" fill="#FFD84A"/>';
-  const PEG = '<circle r="6.500" fill="#EAF6FF" opacity=".9"/><circle r="11" fill="none" stroke="#EAF6FF" stroke-width="2" opacity=".35"/>';
+  const PEG = '<circle r="5.500" fill="#EAF6FF"/><circle r="11" fill="none" stroke="#EAF6FF" stroke-width="2.500" opacity=".45"/>';
+  const label = (k, n) => `${String.fromCharCode(65 + (k % n))}${Math.floor(k / n) + 1}`;
+  const BOOM = `${window.BLArt.burst(0, 0, 34, 11, 0.55, '#FF7A2F')}${window.BLArt.burst(0, 0, 21, 9, 0.55, '#FFE27A')}`;
+  const bits = (n, r, f) => Array.from({ length: n }, (_, i) => { const a = (i / n) * Math.PI * 2 + 0.3; return `<circle class="sh-bit" r="${3 + (i % 3)}" fill="${f}" style="--x:${(Math.cos(a) * r).toFixed(0)}px;--y:${(Math.sin(a) * r).toFixed(0)}px"/>`; }).join('');
 
   // o: { ships: [[ship, class]], shots: [[square, hit]], aim, open }
   function draw(svg, n, o) {
+    const L = n * Z, [deep, light, ink] = o.scan ? ['#0B3357', '#0F3E68', '#4FC3F7'] : ['#1D7FC2', '#2489CD', '#BFE8FF'];
     const waves = Array.from({ length: n }, (_, r) => Array.from({ length: n }, (_, c) => ((r + c) % 2 ? `<rect x="${c * Z}" y="${r * Z}" width="${Z}" height="${Z}"/>` : '')).join('')).join('');
+    const extra = o.scan ? [0.17, 0.33, 0.49].map(q => `<circle cx="${L / 2}" cy="${L / 2}" r="${(L * q).toFixed(0)}"/>`).join('') : Array.from({ length: n * 2 }, (_, i) => { const x = ((i * 137) % (n * 10)) * 4, y = ((i * 89 + 23) % (n * 10)) * 4; return `<path d="M${x} ${y}q5-5 10 0t10 0"/>`; }).join('');
+    const names = Array.from({ length: n }, (_, i) => `<text x="${i * Z + 6}" y="13">${String.fromCharCode(65 + i)}</text>${i ? `<text x="6" y="${i * Z + 13}">${i + 1}</text>` : ''}`).join('');
     const lines = Array.from({ length: n - 1 }, (_, i) => `M${(i + 1) * Z} 0V${n * Z}M0 ${(i + 1) * Z}H${n * Z}`).join('');
     const [ax, ay] = o.aim == null ? [0, 0] : mid(o.aim, n);
-    const html = `<rect width="${n * Z}" height="${n * Z}" rx="12" fill="#1C6FB5"/><g fill="#2580C9">${waves}</g><path d="${lines}" stroke="#0E4E87" stroke-width="1.500" opacity=".6"/>
+    const html = `<rect width="${L}" height="${L}" fill="${deep}"/><g fill="${light}">${waves}</g><g fill="none" stroke="${ink}" stroke-width="2.500" stroke-linecap="round" opacity="${o.scan ? 0.2 : 0.3}">${extra}</g><path d="${lines}" stroke="${ink}" stroke-width="1" opacity=".22"/>${o.tiny ? '' : `<g class="sh-names" fill="${ink}">${names}</g>`}
       ${o.ships.map(([x, cls], i) => shipAt(x, n, cls, i)).join('')}
       ${o.shots.map(([k, hit]) => { const [x, y] = mid(k, n); return `<g transform="translate(${x} ${y})">${hit ? `<g class="sh-fire" style="--d:${(k % 7) * -0.13}s">${FIRE}</g>` : PEG}</g>`; }).join('')}
       ${o.aim == null ? '' : `<g class="sh-aim" transform="translate(${ax} ${ay})"><path d="M${-ax} 0H${n * Z - ax}M0 ${-ay}V${n * Z - ay}" stroke="#FFCC3E" stroke-width="2" opacity=".5"/><circle r="17" fill="rgba(255,204,62,.25)" stroke="#FFCC3E" stroke-width="4"/><path d="M0-23V-11M0 11V23M-23 0H-11M11 0H23" stroke="#FFCC3E" stroke-width="4" stroke-linecap="round"/></g>`}<g class="sh-fx"></g>`;
@@ -33,22 +45,24 @@
     svg.innerHTML = html;
     svg.dataset.html = html;
   }
-  const row = (fleet, gone) => fleet.map((len, i) => `<svg class="${gone[i] ? 'gone' : ''}" viewBox="0 0 ${len * Z} ${Z}" style="--l:${len}" role="img" aria-label="${G.NAMES[len]}${gone[i] ? ', sunk' : ''}">${hull(len)}</svg>`).join('');
+  const row = (fleet, gone) => fleet.map((len, i) => `<svg class="${gone[i] ? 'gone' : ''}" viewBox="0 0 ${len * Z} ${Z}" style="--l:${len}" role="img" aria-label="${G.NAMES[len]}${gone[i] ? ', sunk' : ''}">${hull(len, gone[i])}${gone[i] ? `<path d="M6 20H${len * Z - 6}" stroke="#FF7A2F" stroke-width="7" stroke-linecap="round"/>` : ''}</svg>`).join('');
 
   window.BLViews.ships = {
+    hull: len => `<svg viewBox="0 0 ${len * Z} ${Z}" aria-hidden="true">${hull(len)}</svg>`,
+    mark: hit => `<svg viewBox="-20 -20 40 40" aria-hidden="true"><rect x="-20" y="-20" width="40" height="40" rx="9" fill="#0F3E68"/>${hit ? FIRE : PEG}</svg>`,
     mount(el, ctx) {
       const tv = ctx.mode === 'tv';
       el.innerHTML = `
         <div class="sh${tv ? ' tv' : ''}">
           <div class="sh-seas">
-            <div class="sh-box big"><svg class="sh-sea" data-b="0"></svg><p class="sh-flag" hidden></p></div>
+            <div class="sh-box big"><svg class="sh-sea" data-b="0"></svg><i class="sh-sweep"></i><p class="sh-flag" hidden></p></div>
             <div class="sh-side"><div class="sh-box small"><svg class="sh-sea" data-b="1"></svg><p class="sh-flag" hidden></p></div><div class="sh-left"></div></div>
           </div>
           <div class="sh-panel"><p class="sh-msg" role="status"><b></b><span></span></p><div class="sh-btns"></div></div>
           <div class="sh-cover" hidden><span></span><h2></h2><p></p><button type="button" class="btn big gold" data-a="mine"></button></div>
         </div>`;
       const q = s => el.querySelector(s), root = q('.sh'), seas = [...el.querySelectorAll('.sh-sea')], boxes = [...el.querySelectorAll('.sh-box')], left = q('.sh-left'), msg = q('.sh-msg'), btns = q('.sh-btns'), cover = q('.sh-cover'), panel = q('.sh-panel');
-      let snap = null, front = 0, shown = null, gameId = null, busy = false, dead = false, aim = null, plan = null, drag = null, sending = 0, holder = '', holdTill = 0, ended = false, turnFor = '', timers = [];
+      let snap = null, front = 0, shown = null, gameId = null, busy = false, dead = false, aim = null, plan = null, drag = null, sending = 0, holder = '', holdTill = 0, ended = false, turnFor = '', timers = [], target = null;
       const st = () => snap.state, n = () => G.sea(st()).n;
       const sfx = x => { if (tv || !ctx.quiet()) UI.sfx(x); };
       const wait = ms => new Promise(r => setTimeout(r, dead || document.hidden || UI.calm() ? 0 : ms));
@@ -60,6 +74,8 @@
       const placing = () => !tv && !G.ready(st()) && snap.canAct && !st().fleets[front];
       const firing = () => !tv && !busy && G.ready(st()) && snap.canAct && st().turn === front && st().winner == null && !covered();
 
+      // The big sea is the one being fired at: theirs on your turn, yours on theirs.
+      const bigSea = () => (target != null ? target : !G.ready(st()) || (st().winner == null && st().turn !== front) ? front : 1 - front);
       // What's in somebody's sea. see: their ships show even if they haven't been hit.
       function sea(owner, see) {
         const s = st(), fleet = s.fleets[owner] || [], shots = shown[1 - owner], hit = new Set(shots), z = n();
@@ -71,11 +87,20 @@
         if (!w || !h) return;
         const wide = tv || w > h * 1.15, ph = tv || !wide ? panel.offsetHeight : 0, H = h - ph - 16, one = snap && placing();
         root.classList.toggle('side', wide);
-        let big, small;
+        let big, small, fleet = 18;
         if (tv) big = small = Math.min(H, (w - 60) / 2);
-        else if (wide) { big = Math.min(h - 16, w * 0.55); small = Math.min(w - big - 40, h - panel.offsetHeight - 30, big * 0.72); }
-        else if (one) { big = Math.min(w - 20, H); small = 0; }
-        else { big = Math.min(w - 20, H - 104); small = Math.max(76, Math.min(H - big - 12, w * 0.52)); }
+        else if (wide) {
+          fleet = Math.max(7, Math.min(18, h / 26));
+          big = Math.min(h - 18, w * 0.46);
+          small = Math.min(w * 0.64 - big - 34, h - 5 * (fleet + 5) - 50, 270);
+        } else if (one) { big = Math.min(w - 20, H); small = 0; }
+        else {
+          const low = Math.max(84, Math.min(w * 0.46, H * 0.28));
+          big = Math.min(w - 20, H - low - 18);
+          small = Math.max(low, Math.min(H - big - 18, w * 0.5));
+          fleet = Math.max(7, Math.min(18, (small - 26) / 5 - 5));
+        }
+        root.style.setProperty('--fl', `${fleet.toFixed(1)}px`);
         root.style.setProperty('--big', `${Math.max(90, big).toFixed(0)}px`);
         root.style.setProperty('--small', `${Math.max(64, small).toFixed(0)}px`);
       }
@@ -91,19 +116,22 @@
         ctx.tags([0, 1].map(i => ({ tag: G.ready(s) ? `${total - lost[i]} ship${total - lost[i] === 1 ? '' : 's'} left` : s.fleets[i] ? 'Ready' : 'Hiding ships' })));
         ctx.title(over ? 'Game over' : !G.ready(s) ? (tv || place ? 'Hide your ships' : `Waiting for ${them0}`) : tv || ctx.local || s.turn !== front ? `${nm(s.turn)}’s turn` : 'Your turn');
         if (tv) {
-          [0, 1].forEach(i => draw(seas[i], z, sea(i, over && !busy)));
+          [0, 1].forEach(i => { draw(seas[i], z, Object.assign(sea(i, over && !busy), { scan: true })); boxes[i].classList.toggle('hot', G.ready(s) && !over && (target != null ? target : 1 - s.turn) === i); });
           say(!G.ready(s) ? 'Hide your ships on your phone' : over ? '' : said || `${nm(s.turn)} is aiming`, '');
         } else if (place) {
           drawPlan();
           say('Hide your ships', 'Drag to move them. Tap one to turn it.');
         } else {
-          const e = sea(them, over && !busy), m = sea(front, !hide);
-          draw(seas[0], z, { ships: hide ? [] : e.ships, shots: e.shots, aim: firing() ? aim : null });
-          draw(seas[1], z, m);
+          const big = bigSea(), e = sea(them, over && !busy), m = sea(front, !hide), theirs = { ships: hide ? [] : e.ships, shots: e.shots, aim: firing() ? aim : null, scan: true };
+          if (root.dataset.big !== String(big)) { root.dataset.big = big; boxes[0].classList.remove('swap'); void boxes[0].offsetWidth; boxes[0].classList.add('swap'); }
+          draw(seas[0], z, big === them ? theirs : m);
+          draw(seas[1], z, Object.assign({}, big === them ? m : theirs, { tiny: true, aim: null }));
+          root.classList.toggle('scan', big === them && !over);
+          root.classList.toggle('home', big === front);
           put(left, `<p>${over ? '' : `${esc(them0)}’s fleet`}</p>${row(G.sea(s).fleet, G.ready(s) ? e.down : [])}`);
           const go = firing();
-          say(said || (!G.ready(s) ? 'Your fleet’s hidden' : over ? '' : go ? (aim == null ? 'Pick a square' : 'Ready to fire') : `${nm(s.turn)} is aiming`),
-            said ? '' : !G.ready(s) ? `Waiting for ${them0} to finish.` : over ? '' : go ? (aim == null ? 'This is their sea. Yours is the small one.' : 'Or tap somewhere else.') : 'Hold on tight.');
+          say(said || (!G.ready(s) ? 'Your fleet’s hidden' : over ? '' : go ? (aim == null ? 'Pick a square' : `Aiming at ${label(aim, z)}`) : `${nm(s.turn)} is aiming`),
+            said ? '' : !G.ready(s) ? `Waiting for ${them0} to finish.` : over ? '' : go ? (aim == null ? `Somewhere in there is ${them0}’s fleet.` : 'Tap it again to fire, or pick another.') : 'This is your sea. Hold on tight.');
         }
         put(btns, tv || over ? '' : place ? '<button type="button" class="btn big" data-a="mix">Shuffle</button><button type="button" class="btn big gold" data-a="ready">Ready</button>' : G.ready(s) ? `<button type="button" class="btn big gold" data-a="fire" ${firing() && aim != null ? '' : 'disabled'}>Fire!</button>` : '');
         panel.hidden = over && !busy && !tv;
@@ -204,11 +232,12 @@
         if (!dead) settle();
       }
       async function shot(p, k) {
-        const s = st(), owner = 1 - p, z = n(), b = tv ? owner : owner === front ? 1 : 0, svg = seas[b], [x, y] = mid(k, z);
-        said = `${!tv && !ctx.local && p === front ? 'You fire' : `${nm(p)} fires`}…`;
+        const s = st(), owner = 1 - p, z = n(), b = tv ? owner : 0, svg = seas[b], [x, y] = mid(k, z);
+        target = owner;
+        said = `${!tv && !ctx.local && p === front ? 'You fire' : `${nm(p)} fires`} at ${label(k, z)}…`;
         paint();
         const fx = svg.querySelector('.sh-fx');
-        fx.innerHTML = `<g transform="translate(${x} ${y})"><circle class="sh-shell" r="9" fill="#10192F" stroke="#FFCC3E" stroke-width="3"/></g>`;
+        fx.innerHTML = `<g transform="translate(${x} ${y})"><circle r="15" fill="none" stroke="#FFCC3E" stroke-width="3" stroke-dasharray="7 5"/><circle class="sh-shell" r="8" fill="#10192F" stroke="#FFCC3E" stroke-width="3"/></g>`;
         sfx('sweep');
         await wait(430);
         if (dead) return;
@@ -218,13 +247,13 @@
         said = sank ? `${G.NAMES[ship.len]} sunk!` : hit ? 'Hit!' : 'Splash. Nothing there.';
         paint();
         const now = svg.querySelector('.sh-fx');
-        now.innerHTML = `<g transform="translate(${x} ${y})"><circle class="sh-ring${hit ? ' hot' : ''}" r="12" fill="none" stroke-width="6"/></g>`;
+        now.innerHTML = `<g transform="translate(${x} ${y})"><circle class="sh-ring${hit ? ' hot' : ''}" r="12" fill="none" stroke-width="6"/>${hit ? `<g class="sh-boom">${BOOM}</g>${bits(9, 46, '#FFCC3E')}` : `<circle class="sh-ring late" r="8" fill="none" stroke-width="4"/>${bits(8, 26, '#EAF6FF')}`}</g>`;
         sfx(sank ? 'boom' : hit ? 'bust' : 'drop');
         if (hit && !tv && !ctx.local && owner === front) BL.buzz(sank ? [120, 60, 120] : 60);
-        if (sank) {
+        if (hit) {
           const f = boxes[b].querySelector('.sh-flag');
-          f.textContent = 'Sunk!'; f.hidden = false;
-          timers.push(setTimeout(() => { f.hidden = true; }, 1300));
+          f.textContent = sank ? `${G.NAMES[ship.len]} sunk!` : 'Hit!'; f.className = `sh-flag${sank ? ' big' : ''}`; f.hidden = false;
+          timers.push(setTimeout(() => { f.hidden = true; }, sank ? 1300 : 650));
           boxes[b].classList.remove('shake'); void boxes[b].offsetWidth; boxes[b].classList.add('shake');
         }
         await wait(sank ? 1300 : hit ? 700 : 900);
@@ -236,6 +265,7 @@
         if (!tv && snap.viewer !== front) { front = snap.viewer; plan = null; aim = null; }
         sending = 0;
         said = '';
+        target = null;
         shown = s.shots.map(x => x.slice());
         paint();
         const k = key();

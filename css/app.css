@@ -62,8 +62,8 @@
 .w-fuse     { --g: #F0502F; --gi: #FFFFFF; --gd: #A02814; --gb: #D63A1C; --gb-lip: #93230E; --t: #B92C15; --ti: #FFFFFF; --tc: rgba(60, 8, 0, 0.32); }
 .w-lucky    { --g: #C92C78; --gi: #FFFFFF; --gd: #74124A; --gb: #C02670; --gb-lip: #7C1247; --t: #4B1240; --ti: #FFFFFF; --tc: rgba(255, 255, 255, 0.12); }
 .w-imposter { --g: #4A4453; --gi: #FFFFFF; --gd: #241F2A; --gb: #D63A24; --gb-lip: #8F2010; --t: #2A262F; --ti: #FFFFFF; --tc: rgba(255, 255, 255, 0.14); }
-.w-loot     { --g: #7FA32B; --gi: #FFFFFF; --gd: #3C5010; --gb: #56721A; --gb-lip: #33460C; --t: #4B6217; --ti: #FFFFFF; --tc: rgba(20, 28, 4, 0.35); }
-.w-ships    { --g: #1F6FB2; --gi: #FFFFFF; --gd: #0D3F6E; --gb: #1C66A6; --gb-lip: #0D3F6E; --t: #124D80; --ti: #FFFFFF; --tc: rgba(0, 20, 44, 0.35); }
+.w-loot     { --g: #A4C93A; --gi: #1D2A06; --gd: #40590C; --gb: #55751A; --gb-lip: #32470B; --t: #2C3D0E; --ti: #FFFFFF; --tc: rgba(12, 18, 0, 0.4); }
+.w-ships    { --g: #17548F; --gi: #FFFFFF; --gd: #0A2C50; --gb: #1C66A6; --gb-lip: #0D3F6E; --t: #0E355C; --ti: #FFFFFF; --tc: rgba(0, 14, 34, 0.45); }
 .w-eights   { --g: #0E8064; --gi: #FFFFFF; --gd: #064B3B; --gb: #0B7359; --gb-lip: #054636; --t: #0B6B55; --ti: #FFFFFF; --tc: rgba(0, 32, 24, 0.32); }
 .w-words    { --g: #6A3DE8; --gi: #FFFFFF; --gd: #3B1D9C; --gb: #6A3DE8; --gb-lip: #3F1FA8; --t: #3E2399; --ti: #FFFFFF; --tc: rgba(18, 4, 70, 0.4); }
 .w-measure  { --g: #7FD0F5; --gi: #0C2B4A; --gd: #1B6E43; --gb: #1F7F4C; --gb-lip: #0F4F2D; --t: #7FD0F5; --ti: #0C2B4A; --tc: rgba(255, 255, 255, 0.55); }

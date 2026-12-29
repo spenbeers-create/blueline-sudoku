@@ -32,8 +32,18 @@
       ${star4(34, 34, 13, Y)}${star4(170, 30, 10, Y)}${star4(152, 52, 6, W)}`,
     eights: () => `${card(62, 92, -17, 68, 96, `<rect x="-27" y="-41" width="54" height="82" rx="6" fill="${BD}"/><path d="M-27-27L27 27M-27 0L14 41M-14-41L27 0M27-27L-27 27M27 0L-14 41M14-41L-27 0" stroke="#5C8CFF" stroke-width="4"/>`)}
       ${card(116, 84, 9, 80, 112, `${text(0, 29, 82, K, '8')}${suit('h', -26, -40, 0.95, R)}${suit('s', 26, -40, 0.95, K)}${suit('d', -26, 41, 0.95, O)}${suit('c', 26, 41, 0.95, GR)}`)}`,
-    loot: () => `${card(64, 92, -14, 70, 98, `<circle r="22" fill="${Y}"/>${text(0, 13, 36, K, '$')}`)}${card(124, 84, 11, 78, 110, `<path d="M-24-14l10-14h28l10 14L0 24Z" fill="${S}"/><path d="M-24-14h48L0 24Z" fill="${B}"/>`)}`,
-    ships: () => `<path d="M34 92h140l-20 36H54Z" fill="${G1}"/><path d="M70 66h52v26H70Z" fill="${W}"/><path d="M84 40h16v26H84Z" fill="${R}"/><path d="M122 80h38" stroke="${K}" stroke-width="8" stroke-linecap="round"/><path d="M-10 122q14-12 28 0t28 0 28 0 28 0 28 0 28 0 28 0 28 0v40H-10Z" fill="${B}"/>`,
+    loot: () => {
+      const face = (c, x, y, r, w) => { const v = window.BLViews && window.BLViews.loot; return `<g transform="translate(${x} ${y}) rotate(${r})"><rect x="${-w / 2}" y="${-w * 0.7 + 5}" width="${w}" height="${w * 1.4}" rx="9" fill="#0B1030" opacity=".25"/>${v ? v.cardHtml(c).replace('<svg class="hfc"', `<svg class="hfc" x="${-w / 2}" y="${-w * 0.7}" width="${w}" height="${w * 1.4}"`) : ''}</g>`; };
+      return `${face('H', 40, 98, -16, 62)}${face('C', 78, 90, -5, 68)}${face('R', 122, 84, 9, 74)}
+      <path d="M178 32l17 32" stroke="${Y}" stroke-width="15" stroke-linecap="round"/>
+      <path d="M184 44c-16-4-30 4-34 16-2 9 6 20 18 22 14 2 26-6 30-16Z" fill="${K}"/>
+      <path d="M160 58L134 60M160 68L132 76M164 76L140 90M168 50L152 38" stroke="${K}" stroke-width="13" stroke-linecap="round"/><path d="M156 56q10-6 20-4" stroke="#fff" stroke-width="3.5" stroke-linecap="round" opacity=".35" fill="none"/>`;
+    },
+    ships: () => `<circle cx="162" cy="34" r="17" fill="${Y}"/><path d="M96 30c-8-10-20-6-22-14 10-8 26-4 30 6Z" fill="#fff" opacity=".45"/>
+      <path d="M52 78h92v26H52Z" fill="#7D8DAF"/><path d="M78 52h42v28H78Z" fill="${W}"/><path d="M78 72h42v8H78Z" fill="${G1}"/><path d="M84 58h9v7h-9ZM98 58h9v7h-9Z" fill="${K}"/><path d="M96 30h15v24H96Z" fill="${R}"/><path d="M96 30h15v7H96Z" fill="${K}"/><path d="M86 52V24" stroke="${K}" stroke-width="4"/><path d="M86 24l-20 6 20 7Z" fill="${Y}"/>
+      <path d="M142 78a13 13 0 0 1 26 0Z" fill="#46547A"/><path d="M160 72L188 62" stroke="${K}" stroke-width="7" stroke-linecap="round"/><path d="M30 86a12 12 0 0 1 24 0Z" fill="#46547A"/><path d="M38 80L12 71" stroke="${K}" stroke-width="7" stroke-linecap="round"/>
+      <path d="M6 86h190l-26 50H34Z" fill="#4A5980"/><path d="M6 86h190l-5 9H11Z" fill="${G1}"/><path d="M24 118h156l-10 18H34Z" fill="${RD}"/>${[56, 82, 108, 134].map(x => `<circle cx="${x}" cy="106" r="4.500" fill="${Y}"/>`).join('')}
+      <path d="M-10 124q12-12 24 0t24 0 24 0 24 0 24 0 24 0 24 0 24 0 24 0v40H-10Z" fill="${B}"/><path d="M-22 138q12-10 24 0t24 0 24 0 24 0 24 0 24 0 24 0 24 0 24 0 24 0v30H-22Z" fill="${BD}"/>`,
     words: () => `<g transform="rotate(-5 100 84)">${[['B', '#4A25A8', 'rgba(255,255,255,.6)'], ['O', Y], ['L', '#4A25A8', 'rgba(255,255,255,.6)'], ['D', LIME]].map(([t, f, ink], i) => tile(8 + i * 47, 32, f, t, ink)).join('')}${['W', 'O', 'R', 'D'].map((t, i) => tile(8 + i * 47, 82, LIME, t)).join('')}</g>`,
     four: () => { const hole = (x, y, f) => `<circle cx="${x}" cy="${y}" r="16" fill="${f}"/>${f === '#1C3D9A' ? '' : `<circle cx="${x}" cy="${y}" r="10" fill="none" stroke="#0B1030" stroke-width="2.500" opacity=".2"/>`}`; return `
       <circle cx="59" cy="28" r="17" fill="${R}"/><circle cx="59" cy="28" r="10.500" fill="none" stroke="#0B1030" stroke-width="2.500" opacity=".2"/><path d="M44 2v10M59-4v8M74 2v10" stroke="#fff" stroke-width="4" stroke-linecap="round" opacity=".6"/>

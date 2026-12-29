@@ -1,7 +1,7 @@
 /* Broadside: its room settings and its page on the main screen. */
 (() => {
   'use strict';
-  const R = window.BLRooms, G = window.BLGames.ships;
+  const R = window.BLRooms, G = window.BLGames.ships, V = window.BLViews.ships;
   R.register('ships', {
     title: 'Broadside', maxPlayers: 8, queue: true,
     minPlayers: () => 2,
@@ -21,9 +21,14 @@
   window.BLMenus.ships = {
     title: 'Broadside',
     line: 'Hide your fleet, then hunt theirs down one shot at a time.',
-    how: `<p>Drag your ships where you want them and tap one to turn it. Nobody else can see them.</p>
-      <p>Then take turns firing at squares in the other sea. Fire means a hit, a white ring means a miss. Hit every square of a ship and it sinks.</p>
-      <p>Sink their whole fleet first and you win.</p>`,
+    how: `<p>First, hide your fleet. <b>Drag</b> a ship to move it and <b>tap</b> it to turn it. Nobody else can see where they are.</p>
+      <div class="sh-fleet">${G.SEAS.classic.fleet.map(l => `<span style="--l:${l}">${V.hull(l)}</span>`).join('')}</div>
+      <p>Then take turns firing at a square in their sea.</p>
+      <ul>
+        <li class="l7-key sh-key">${V.mark(true)}<span><b>Hit!</b> There’s a ship under there, and you get to go again.</span></li>
+        <li class="l7-key sh-key">${V.mark(false)}<span><b>Miss.</b> Just water, and it’s their turn.</span></li>
+      </ul>
+      <p>Hit every square of a ship to sink it. Sink the whole fleet first and you win.</p>`,
     solo: (el, api) => { el.innerHTML = ''; api.onePhone(el, 'ships', { note: s => `${s.shots[0].length + s.shots[1].length} shots fired` }); },
   };
 })();
