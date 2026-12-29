@@ -23,8 +23,8 @@
   const rooms = () => window.BLRooms;
   const menuOf = type => (window.BLMenus && window.BLMenus[type]) || {};
 
-  const DUEL = ['chess', 'four', 'checkers', 'drop'];                     // two players, facing each other
-  const TURNS = ['chess', 'four', 'checkers', 'eights', 'drop', 'lucky'];  // one player at a time, no clock
+  const DUEL = ['chess', 'four', 'checkers', 'drop', 'ships'];                     // two players, facing each other
+  const TURNS = ['chess', 'four', 'checkers', 'eights', 'drop', 'lucky', 'loot', 'ships'];  // one player at a time, no clock
   const HURRY_MS = 30000;                                                  // how long a hurried player gets
   const PATIENCE = 6000;                                                   // before "Hurry up" is offered
 

@@ -61,6 +61,33 @@
         return m.draw ? 5 : 1;
       }, rand);
     },
+    // Pair up if you can, block a thief, and throw away the cheapest card otherwise.
+    loot(g, s, p, rand) {
+      const cost = c => g.worth(c) + (g.wild(c) ? 40 : 0);
+      return best(g.legalMoves(s, p), m => {
+        if (m.deal) return 1;
+        if (m.give) return -500;
+        if (m.pair) return 500 - m.pair.reduce((t, c) => t + (g.wild(c) ? 60 : 0), 0) + m.pair.reduce((t, c) => t + g.worth(c), 0);
+        if (m.pick) return 480 - (g.wild(m.pick) ? 60 : 0);
+        if (m.toss) return 100 - cost(m.toss);
+        if (m.steal != null) return 90;                          // nobody wants to come back to a grudge
+        return 400 - cost(m.card);
+      }, rand);
+    },
+    // Finish off a ship that's been hit, otherwise try a fresh patch of sea.
+    ships(g, s, p, rand) {
+      if (!g.ready(s)) return { place: g.random(s.size, rand) };
+      const n = g.sea(s).n, them = 1 - p, sunk = g.sunk(s, them), gone = new Set();
+      s.fleets[them].forEach((x, i) => { if (sunk[i]) g.cells(x, n).forEach(k => gone.add(k)); });
+      const open = new Set(s.shots[p].filter(k => g.isHit(s, p, k) && !gone.has(k)));
+      const near = (k, d) => { const r = Math.floor(k / n), c = k % n, [a, b] = [r + d[0], c + d[1]]; return a < 0 || b < 0 || a >= n || b >= n ? -1 : a * n + b; };
+      const WAYS = [[0, 1], [0, -1], [1, 0], [-1, 0]];
+      return best(g.legalMoves(s, p), m => {
+        let v = (Math.floor(m.fire / n) + (m.fire % n)) % 2 ? 1 : 0;
+        for (const d of WAYS) { const k = near(m.fire, d); if (open.has(k)) v += open.has(near(k, d)) ? 50 : 10; }
+        return v;
+      }, rand);
+    },
     // Bank what you have as soon as you can.
     lucky(g, s, p, rand) {
       const moves = g.legalMoves(s), others = moves.filter(m => m.to != null && m.to !== p);

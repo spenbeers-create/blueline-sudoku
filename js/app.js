@@ -18,7 +18,7 @@
   };
   const STRIKES = 3;
   const DAILY_LEVEL = ['extreme', 'easy', 'medium', 'hard', 'hard', 'expert', 'expert']; // Sunday first
-  const VERSION = '3.0.0';
+  const VERSION = '3.1.0';
 
   // ------------------------------------------------------------- storage
   const store = {

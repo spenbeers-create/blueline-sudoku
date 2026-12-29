@@ -13,7 +13,7 @@
   const esc = BL.esc;
   const $ = (s, el = document) => el.querySelector(s);
   const parse = s => { try { return typeof s === 'string' ? JSON.parse(s) : s; } catch (e) { return null; } };
-  const DUEL = ['chess', 'four', 'checkers', 'drop'];
+  const DUEL = ['chess', 'four', 'checkers', 'drop', 'ships'];
   let tv = null;
 
   const screen = () => $('#tv'), main = () => $('#tv-main');

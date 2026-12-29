@@ -22,6 +22,8 @@ It installs on a phone like any other app.
   No numbers anywhere, it's all by eye. The closest guess scores the most.
 - **More or Less** (2 to 8): did more people look this one up on Wikipedia, or fewer? Everyone answers at once, and
   whoever lasts longest wins.
+- **Hands Off** (2 to 6): pair up treasures and steal the top set off anyone's stack. Most money past the goal wins.
+- **Broadside**: hide your fleet and sink theirs. Two play at a time and the winner stays on.
 - **Crazy Eights** (2 to 6): match the suit or the number, eights are wild, empty your hand first. House rules: twos
   make the next player draw, queens skip, aces reverse, and how many cards you draw.
 - **Word Duel** (2 to 8): everyone gets the same secret word, and the first to solve it wins. 4 to 7 letters. Alone:

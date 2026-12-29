@@ -14,6 +14,8 @@
     { id: 'lucky', tag: 'Flip or stay' },
     { id: 'measure', tag: 'How tall is it?' },
     { id: 'imposter', wide: true, tag: 'One of you doesn’t know the word' },
+    { id: 'loot', tag: 'Pair up, then steal' },
+    { id: 'ships', tag: 'Hide, aim, sink' },
     { id: 'eights', tag: 'Match, dump, win' },
     { id: 'moreless', tag: 'Higher or lower' },
     { id: 'words', tag: 'Same word, first wins' },
