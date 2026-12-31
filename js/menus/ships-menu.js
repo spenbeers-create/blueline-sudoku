@@ -5,17 +5,17 @@
   R.register('ships', {
     title: 'Broadside', maxPlayers: 8, queue: true,
     minPlayers: () => 2,
-    defaults: () => ({ size: 'classic', again: true }),
+    defaults: () => ({ size: 'classic', hitAgain: false }),
     rows: st => [
       { key: 'size', label: 'Sea', value: st.size, options: Object.entries(G.SEAS).map(([k, z]) => [k, z.name]) },
-      { key: 'again', label: 'Hit and go again', value: st.again === false ? '0' : '1', options: [['1', 'On'], ['0', 'Off']] },
+      { key: 'hitAgain', label: 'Hit and go again', value: st.hitAgain ? '1' : '0', options: [['1', 'On'], ['0', 'Off']] },
     ],
-    set: (st, key, v) => Object.assign({}, st, { [key]: key === 'again' ? v === '1' : v }),
+    set: (st, key, v) => Object.assign({}, st, { [key]: key === 'hitAgain' ? v === '1' : v }),
     describe: st => `${(G.SEAS[st.size] || G.SEAS.classic).name} sea`,
     start(r, entries) {
       const st = r.settings || {};
       r.seats = R.pair(r, entries, true);
-      r.state = JSON.stringify(G.create({ seed: Math.random().toString(36).slice(2), size: st.size, again: st.again, first: 0 }));
+      r.state = JSON.stringify(G.create({ seed: Math.random().toString(36).slice(2), size: st.size, again: st.hitAgain, first: 0 }));
     },
   });
   window.BLMenus.ships = {
@@ -25,7 +25,7 @@
       <div class="sh-fleet">${G.SEAS.classic.fleet.map(l => `<span style="--l:${l}">${V.hull(l)}</span>`).join('')}</div>
       <p>Then take turns firing at a square in their sea.</p>
       <ul>
-        <li class="l7-key sh-key">${V.mark(true)}<span><b>Hit!</b> There’s a ship under there, and you get to go again.</span></li>
+        <li class="l7-key sh-key">${V.mark(true)}<span><b>Hit!</b> There’s a ship under there. Then it’s their turn.</span></li>
         <li class="l7-key sh-key">${V.mark(false)}<span><b>Miss.</b> Just water, and it’s their turn.</span></li>
       </ul>
       <p>Hit every square of a ship to sink it. Sink the whole fleet first and you win.</p>`,

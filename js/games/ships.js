@@ -43,7 +43,7 @@
     blurb: 'Hide your fleet. Hunt theirs.',
     create(opts = {}) {
       const first = +opts.first === 1 ? 1 : 0;
-      return { id: String(opts.seed || Math.random()), size: SEAS[opts.size] ? opts.size : 'classic', again: opts.again !== false, first, fleets: [null, null], shots: [[], []], turn: 0, ev: 0, last: null, winner: null };
+      return { id: String(opts.seed || Math.random()), size: SEAS[opts.size] ? opts.size : 'classic', again: opts.again === true, first, fleets: [null, null], shots: [[], []], turn: 0, ev: 0, last: null, winner: null };
     },
     turn: s => s.turn,
     canAct: (s, p) => s.winner == null && (ready(s) ? s.turn === p : (p === 0 || p === 1) && !s.fleets[p]),

@@ -9,7 +9,7 @@ ok(G.cells({ at: 7, len: 3, v: false }, 10).join() === '7,8,9' && G.cells({ at: 
 ok(G.cells({ at: 75, len: 3, v: true }, 10).join() === '75,85,95' && G.cells({ at: 85, len: 3, v: true }, 10) === null, 'or hang off the bottom');
 ok(G.fair(row()) && !G.fair(row().slice(1)) && !G.fair(row().map((x, i) => (i === 1 ? Object.assign({}, x, { at: 1 }) : x))), 'the whole fleet, and no overlaps');
 {
-  let s = G.create({ first: 1 });
+  let s = G.create({ first: 1, again: true });
   ok(G.canAct(s, 0) && G.canAct(s, 1) && !G.legal(s, { fire: 3 }, 0), 'both hide ships first');
   s = G.apply(s, { place: row() }, 1);
   ok(!G.canAct(s, 1) && G.canAct(s, 0) && s.turn === 0, 'waits for the other one');
