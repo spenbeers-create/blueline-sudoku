@@ -8,6 +8,7 @@
     quick: { rows: 5, cols: 6, name: 'Quick', sub: '6 × 5' },
     classic: { rows: 6, cols: 7, name: 'Classic', sub: '7 × 6' },
     big: { rows: 7, cols: 9, name: 'Big', sub: '9 × 7' },
+    huge: { rows: 9, cols: 11, name: 'Huge', sub: '11 × 9' },
   };
   const dims = s => ({ rows: s.rows || ROWS, cols: s.cols || COLS });
 
@@ -34,8 +35,8 @@
     blurb: 'Drop discs and line up four before they do.',
     create(opts = {}) {
       const size = SIZES[opts.size] ? opts.size : 'classic', { rows, cols } = SIZES[size];
-      const first = opts.first === 1 ? 1 : 0;
-      return { size, rows, cols, board: '.'.repeat(rows * cols), first, turn: first, moves: [], winner: null, line: null, last: -1 };
+      const n = Math.max(2, Math.min(8, opts.n || 2)), first = opts.first > 0 && opts.first < n ? opts.first : 0;
+      return { size, rows, cols, n, board: '.'.repeat(rows * cols), first, turn: first, moves: [], winner: null, line: null, last: -1 };
     },
     turn: s => s.turn,
     over: s => s.winner != null,
@@ -58,7 +59,7 @@
       b[at] = String(p);
       const line = lineAt(b, r, m.col, String(p), rows, cols);
       const full = !b.includes('.');
-      return Object.assign({}, s, { rows, cols, board: b.join(''), turn: 1 - p, moves: s.moves.concat(m.col), winner: line ? p : full ? 'draw' : null, line, last: at });
+      return Object.assign({}, s, { rows, cols, board: b.join(''), turn: (p + 1) % (s.n || 2), moves: s.moves.concat(m.col), winner: line ? p : full ? 'draw' : null, line, last: at });
     },
     // Cells where player p would win with their next disc (only ones they can reach now).
     threats(s, p) {
@@ -77,7 +78,7 @@
     landing,
     summary(s, names) {
       if (s.winner === 'draw') return 'Board full. It’s a draw.';
-      if (s.winner != null) return `${names[s.winner]} lined up four in ${Math.ceil(s.moves.length / 2)} moves.`;
+      if (s.winner != null) return `${names[s.winner]} lined up four in ${Math.ceil(s.moves.length / (s.n || 2))} moves.`;
       return `${names[s.turn]} to move`;
     },
     ROWS, COLS, SIZES, dims,

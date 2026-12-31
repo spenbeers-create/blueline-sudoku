@@ -168,7 +168,7 @@
     const rows = d.rows ? d.rows(st) : [];
     $('#tv-set').hidden = !rows.length;
     put($('#tv-set'), UI.rows(rows));
-    $('#tv-note').textContent = [d.note ? d.note(st, true) : '', d.queue ? 'Two play at a time. The winner stays on and the loser goes to the back of the line.' : ''].filter(Boolean).join(' ');
+    $('#tv-note').textContent = [d.note ? d.note(st, true) : '', d.queue ? R.formatNote(st) : ''].filter(Boolean).join(' ');
     const go = $('[data-a=go]', main()), ok = R.enough(r);
     go.disabled = !ok;
     go.textContent = ok ? `Start with ${n} player${n === 1 ? '' : 's'}` : n ? `Waiting for ${R.needText(r)}` : 'Waiting for players';

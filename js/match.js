@@ -392,7 +392,13 @@
   function versus() {
     const m = match;
     if (!m || !m.state || !DUEL.includes(m.type)) return;
-    const g = m.game, s = m.state, order = m.mode === 'online' && m.seat === 1 ? [1, 0] : [0, 1];
+    const g = m.game, s = m.state;
+    if (s.n > 2) {      // free for all: whose turn it is, and who's next
+      const t = g.turn(s), order = [t, (t + 1) % s.n];
+      UI.versus($('#p-vs'), { turn: gameOver(m) ? -1 : 0, seats: order.map((i, k) => Object.assign({ piece: m.pieces[i], name: m.names[i] || '', me: m.mode === 'online' && i === m.seat }, m.tags[i], k ? { tag: 'Next' } : {})) });
+      return;
+    }
+    const order = m.mode === 'online' && m.seat === 1 ? [1, 0] : [0, 1];
     const both = g.secret && !gameOver(m) && [0, 1].every(i => g.canAct(s, i));
     const turn = gameOver(m) || both ? -1 : order.indexOf(g.turn(s));
     UI.versus($('#p-vs'), { turn, seats: order.map(i => Object.assign({ piece: m.pieces[i], name: m.names[i] || '', me: m.mode === 'online' && i === m.seat }, m.tags[i])) });

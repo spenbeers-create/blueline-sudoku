@@ -18,12 +18,12 @@
   const PICK = {
     // Win if you can, block if you must, otherwise stay near the middle.
     four(g, s, p, rand) {
-      const { cols } = g.dims(s), mine = g.threats(s, p).map(i => i % cols), theirs = g.threats(s, 1 - p).map(i => i % cols);
+      const { cols } = g.dims(s), mine = g.threats(s, p).map(i => i % cols), theirs = g.threats(s, (p + 1) % (s.n || 2)).map(i => i % cols);
       return best(g.legalMoves(s), m => {
         if (mine.includes(m.col)) return 100;
         if (theirs.includes(m.col)) return 50;
         const next = g.apply(s, m, p);
-        const gives = g.threats(next, 1 - p).length ? -20 : 0;      // don't hand them the win
+        const gives = g.threats(next, (p + 1) % (s.n || 2)).length ? -20 : 0;      // don't hand them the win
         return gives - Math.abs(m.col - (cols - 1) / 2);
       }, rand);
     },

@@ -29,7 +29,8 @@ It installs on a phone like any other app.
 - **Word Duel** (2 to 8): everyone gets the same secret word, and the first to solve it wins. 4 to 7 letters. Alone:
   a word of the day, practice, and words you make and send as a link.
 - **Last Drop**, **Four in a Row**, **Checkers** and **Chess**: two play at a time and up to 8 can be in the room. The
-  winner stays on, the loser goes to the back of the line, and people can join mid-game.
+  room picks a format: winner stays on (the loser goes to the back of the line), a knockout tournament (the
+  loser is out, last one standing wins), or for Four in a Row, free for all with everyone on a bigger board.
 - **Sudoku** (2 to 8): race the same puzzle, or play alone: 9×9, 12×12 and 16×16 grids, Classic, Diagonal and Killer,
   six levels, notes, hints that explain themselves, a daily puzzle and stats.
 

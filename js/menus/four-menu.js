@@ -5,15 +5,23 @@
 
   // Who drops first swaps every game.
   R.register('four', {
-    title: 'Four in a Row', maxPlayers: 8, queue: true,
+    title: 'Four in a Row', maxPlayers: 8, queue: true, ffa: true,
     minPlayers: () => 2,
     defaults: () => ({ size: 'classic' }),
     rows: st => [{ key: 'size', label: 'Board', value: st.size, options: Object.entries(F.SIZES).map(([k, z]) => [k, z.name]) }],
     set: (st, key, v) => Object.assign({}, st, { [key]: v }),
     describe: st => { const z = F.SIZES[st.size] || F.SIZES.classic; return `${z.name} board, ${z.sub}`; },
     start(r, entries) {
+      const st = r.settings || {};
+      if (st.format === 'all' && entries.length > 2) {
+        // Everyone in one game: who goes first moves round each game, and a bigger board for a crowd.
+        r.seats = entries.map(([u]) => u);
+        const n = r.seats.length, size = n > 4 ? 'huge' : n > 2 && st.size !== 'huge' ? 'big' : st.size;
+        r.state = JSON.stringify(F.create({ size, n, first: (r.played || 0) % n }));
+        return;
+      }
       r.seats = R.pair(r, entries, true);
-      r.state = JSON.stringify(F.create({ size: (r.settings || {}).size, first: 0 }));
+      r.state = JSON.stringify(F.create({ size: st.size, first: 0 }));
     },
   });
 

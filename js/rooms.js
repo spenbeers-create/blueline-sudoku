@@ -29,7 +29,7 @@
   const AWAY_MS = 45000;          // how long the host's phone can be gone before someone else may start
   // Rooms carry this number. It goes up when phones on different versions of Blueline
   // couldn't play together, so nobody lands in a game that only half works.
-  const FORMAT = 3;
+  const FORMAT = 4;
   const DEFS = {};
 
   const WHY = {
@@ -146,6 +146,8 @@
   // line; after a draw the challenger does. swap: alternate who moves first.
   function pair(r, entries, swap) {
     const ids = entries.map(([uid]) => uid);
+    if (((r.settings || {}).format) === 'cup') return cup(r, ids, swap);
+    r.cup = null;
     let order = (r.order || []).filter(u => ids.includes(u));
     ids.forEach(u => { if (!order.includes(u)) order.push(u); });
     const prev = Array.isArray(r.seats) && r.seats.length === 2 ? r.seats : null;
@@ -160,6 +162,27 @@
     const two = order.slice(0, 2);
     return swap && (r.played || 0) % 2 ? two.reverse() : two;
   }
+  // Tournament: everyone still in is in r.cup.alive. Two play, the winner goes to the back
+  // of the list and the loser is out (after a draw the same two play again). Last one
+  // standing is the champion, and the next game starts a new tournament with everyone.
+  function cup(r, ids, swap) {
+    const prev = Array.isArray(r.seats) && r.seats.length === 2 ? r.seats : null;
+    let c = r.cup && Array.isArray(r.cup.alive) ? r.cup : null;
+    if (c && prev && r.played && r.lastWinner !== undefined) {
+      const w = r.lastWinner;
+      if (w === 0 || w === 1) c.alive = c.alive.filter(u => u !== prev[1 - w] && u !== prev[w]).concat(prev[w]);
+    }
+    if (c) c.alive = c.alive.filter(u => ids.includes(u));
+    if (!c || c.alive.length < 2) {
+      if (c && c.alive.length === 1) r.champ = c.alive[0];
+      c = { alive: ids.slice().sort(() => Math.random() - 0.5), n: ((r.cup && r.cup.n) || 0) + 1 };
+    }
+    r.cup = c;
+    r.order = c.alive.concat(ids.filter(u => !c.alive.includes(u)));
+    const two = c.alive.slice(0, 2);
+    return swap && (r.played || 0) % 2 ? two.reverse() : two;
+  }
+  const formatNote = st => ({ cup: 'Tournament: two play at a time, the loser is out, and the last one standing wins.', all: 'Free for all: everyone plays in the same game.' })[(st || {}).format] || 'Two play at a time. The winner stays on and the loser goes to the back of the line.';
   // Who's waiting, in order (everyone in the room who isn't playing).
   function line(r) {
     const ids = byJoin(r).map(([u]) => u), seats = r.seats || [];
@@ -551,7 +574,7 @@
     $('#rm-set-card', root).hidden = !rows.length;
     put($('#rm-set', root), UI().rows(rows, !mine));
     $('#rm-set-h', root).textContent = mine || r.screen ? 'Settings' : `Settings · ${hostName(r)} picks`;
-    put($('#rm-note', root), esc([d.note ? d.note(st) : '', d.queue && max > 2 ? 'Two play at a time. The winner stays on and the loser goes to the back of the line.' : ''].filter(Boolean).join(' ')));
+    put($('#rm-note', root), esc([d.note ? d.note(st) : '', d.queue && max > 2 ? formatNote(st) : ''].filter(Boolean).join(' ')));
     put($('#rm-open', root), mine
       ? `<label class="row"><span>Show in Open rooms<small>Anyone on Blueline can join from the main screen</small></span><span class="switch"><input type="checkbox" data-a="public" ${r.private ? '' : 'checked'}><span></span></span></label>`
       : `<div class="row"><span>${r.private ? 'Private room' : 'Open room'}<small>${r.private ? 'Only people with the code can join' : 'Anyone on Blueline can join from the main screen'}</small></span></div>`);
@@ -572,10 +595,21 @@
   }
 
   window.BLRooms = {
-    register(type, d) { DEFS[type] = d; }, def, types: () => Object.keys(DEFS),
+    register(type, d) {
+      // Two-player games get a Format choice: winner stays on, a knockout tournament,
+      // or (where the game supports it, d.ffa) everyone in one game.
+      if (d.queue) {
+        const rows = d.rows, defs = d.defaults, set = d.set;
+        const opts = [['line', 'Winner stays on'], ['cup', 'Tournament']].concat(d.ffa ? [['all', 'Free for all']] : []);
+        d.defaults = () => Object.assign({ format: 'line' }, defs ? defs() : {});
+        d.rows = (st, one) => (one ? [] : [{ key: 'format', label: 'Format', value: st.format || 'line', options: opts }]).concat(rows ? rows(st, one) : []);
+        d.set = (st, k, v) => (k === 'format' ? Object.assign({}, st, { format: v }) : set ? set(st, k, v) : Object.assign({}, st, { [k]: v }));
+      }
+      DEFS[type] = d;
+    }, def, types: () => Object.keys(DEFS),
     connect(h) { host = Object.assign({}, host, h); },
     make, join, joinPrompt, enter, resume, cleanCode, leave, askLeave, current, canStart, invite, joinUrl,
     start, finish, toLobby, switchGame, pickGame, settingsFor, change, err,
-    FORMAT, versionTrouble, pair, line, nextUp, advertise, quiet, starter, deal, enough, needText, joinRecord, leaveRecord, freePiece, byJoin, nameOf, pieceOf, hostName,
+    FORMAT, versionTrouble, pair, formatNote, line, nextUp, advertise, quiet, starter, deal, enough, needText, joinRecord, leaveRecord, freePiece, byJoin, nameOf, pieceOf, hostName,
   };
 })();
