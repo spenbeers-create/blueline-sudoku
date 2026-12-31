@@ -59,6 +59,11 @@
       b[at] = String(p);
       const line = lineAt(b, r, m.col, String(p), rows, cols);
       const full = !b.includes('.');
+      // A full board with no winner doubles in height: new empty rows go on top, so the game
+      // carries on. It only ends in a draw once the board is 4 times as tall as it started.
+      if (full && !line && rows * 2 <= SIZES[s.size || 'classic'].rows * 4) {
+        return Object.assign({}, s, { rows: rows * 2, cols, board: '.'.repeat(rows * cols) + b.join(''), turn: (p + 1) % (s.n || 2), moves: s.moves.concat(m.col), winner: null, line: null, last: at + rows * cols, grew: (s.grew || 0) + 1 });
+      }
       return Object.assign({}, s, { rows, cols, board: b.join(''), turn: (p + 1) % (s.n || 2), moves: s.moves.concat(m.col), winner: line ? p : full ? 'draw' : null, line, last: at });
     },
     // Cells where player p would win with their next disc (only ones they can reach now).

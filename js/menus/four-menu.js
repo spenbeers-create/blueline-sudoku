@@ -29,7 +29,7 @@
     title: 'Four in a Row',
     line: 'Drop a disc, block theirs, and line up four before they do.',
     how: `<p>Take turns dropping a disc into a column. It falls to the lowest empty spot.</p>
-      <p>The first to get four in a row wins: across, up and down, or diagonally. If the board fills up, it’s a draw.</p>`,
+      <p>The first to get four in a row wins: across, up and down, or diagonally. If the board fills up, it doubles in height and you keep going.</p>`,
     look: done => UI.lookSheet({ title: 'Board color', get: V.look, set: p => { BL.store.set('fourLook', Object.assign(V.look(), p)); document.dispatchEvent(new Event('bl:look')); }, preview: V.preview, groups: [{ key: 'board', label: 'Board', options: V.BOARDS }] }, done),
     lookLabel: 'Board color',
     solo: (el, api) => { el.innerHTML = ''; api.onePhone(el, 'four', { note: s => `${s.moves.length} disc${s.moves.length === 1 ? '' : 's'} in` }); },
