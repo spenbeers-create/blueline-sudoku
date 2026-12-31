@@ -102,7 +102,7 @@
       // A stack: the top set in full, and the edges of the ones underneath.
       const stackHtml = (pile, max = 3) => {
         const under = pile.slice(Math.max(0, pile.length - 4), -1).reverse();
-        return `${under.map((x, i) => `<u style="--k:${i + 1};background:${ART[x.k][0]}"></u>`).join('')}${L.top(pile).c.slice(-max).map(c => `<span class="c">${cardHtml(c)}</span>`).join('')}`;
+        return `${under.map((x, i) => `<u style="--k:${i + 1}"></u>`).join('')}${L.top(pile).c.slice(-max).map(c => `<span class="c">${cardHtml(c)}</span>`).join('')}`;
       };
 
       // --------------------------------------------------------------- drawing

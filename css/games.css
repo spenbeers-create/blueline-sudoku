@@ -1069,7 +1069,7 @@ button.im-s:active:not(:disabled) { transform: scale(0.96); }
 .hf-set { position: relative; isolation: isolate; min-height: calc(var(--u) * 46); margin-top: calc(var(--u) * 13); }
 .hf-set .c { width: calc(var(--u) * 33); height: calc(var(--u) * 46.2); flex: none; }
 .hf-set .c + .c { margin-left: calc(var(--u) * -15); }
-.hf-set u { position: absolute; z-index: -1; left: 50%; top: 0; width: calc(var(--u) * 51); height: calc(var(--u) * 40); margin-left: calc(var(--u) * -25.5); border-radius: calc(var(--u) * 5); border: calc(var(--u) * 1.6) solid #FFFFFF; transform: translateY(calc(var(--u) * -4.2 * var(--k))) scaleX(calc(1 - var(--k) * 0.05)); }
+.hf-set u { position: absolute; z-index: -1; left: 50%; top: 0; width: calc(var(--u) * 51); height: calc(var(--u) * 40); margin-left: calc(var(--u) * -25.5); border-radius: calc(var(--u) * 5); border: calc(var(--u) * 1.6) solid #FFFFFF; background: #5B5F7A; transform: translateY(calc(var(--u) * -4.2 * var(--k))) scaleX(calc(1 - var(--k) * 0.05)); }
 .hf-set u:nth-of-type(2) { z-index: -2; } .hf-set u:nth-of-type(3) { z-index: -3; }
 .hf-val { position: relative; z-index: 2; margin-top: calc(var(--u) * -7); padding: 0 calc(var(--u) * 8) calc(var(--u) * 1.5); border-radius: calc(var(--u) * 9); background: #FFCC3E; color: #2B2000; font-size: calc(var(--u) * 14); box-shadow: 0 2px 0 rgba(20, 28, 4, 0.55); }
 .hf-val:empty { display: none; }
