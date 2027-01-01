@@ -14,6 +14,8 @@ It installs on a phone like any other app.
 - **Lucky Seven** (2 to 8): everyone sits around one deck. Tap it to flip yourself a card, or stay and keep your
   points. Match a number you already have and you bust; seven different numbers is the jackpot. Freeze, Take
   Three and Lifeline cards mix things up. First past 100, 200 or 300.
+- **Stop the Press** (2 to 8): a weird but true headline is missing a word. Everyone makes one up, then picks the
+  one they believe. The stories are in `js/games/press-data.js`, and `tools/check-facts.js` looks them up.
 - **Imposter** (3 to 8): hold the screen to see your word, let go to hide it. One of you only gets a hint, and has
   to bluff through the clues without being caught. Then everyone votes, and an imposter who's caught can still
   steal it by picking the word. Clues are out loud, or typed if you aren't together. With 6 or more players there
@@ -85,7 +87,7 @@ node tools/test-auto.js       # the moves made for people who ran out of time or
 node tools/test-games.js      # Chess (perft), Four in a Row, Crazy Eights, Word Duel basics
 node tools/test-engine.js     # Sudoku: every size, style and level (the slow one)
 node tools/test-fuse.js       # one for each of the other games:
-                              #   lucky, imposter, quiz (More or Less, Measure Up), eights,
+                              #   press, lucky, imposter, quiz (More or Less, Measure Up), eights,
                               #   words, drop, four, checkers
 ```
 

@@ -61,6 +61,7 @@
    --t: the table, --ti: what sits on the table, --tc: a chip on the table. */
 .w-fuse     { --g: #F0502F; --gi: #FFFFFF; --gd: #A02814; --gb: #D63A1C; --gb-lip: #93230E; --t: #B92C15; --ti: #FFFFFF; --tc: rgba(60, 8, 0, 0.32); }
 .w-lucky    { --g: #C92C78; --gi: #FFFFFF; --gd: #74124A; --gb: #C02670; --gb-lip: #7C1247; --t: #4B1240; --ti: #FFFFFF; --tc: rgba(255, 255, 255, 0.12); }
+.w-press    { --g: #F1E8D5; --gi: #1D1A17; --gd: #B3201A; --gb: #C9251A; --gb-lip: #85130B; --t: #F1E8D5; --ti: #1D1A17; --tc: rgba(29, 26, 23, 0.12); }
 .w-imposter { --g: #4A4453; --gi: #FFFFFF; --gd: #241F2A; --gb: #D63A24; --gb-lip: #8F2010; --t: #2A262F; --ti: #FFFFFF; --tc: rgba(255, 255, 255, 0.14); }
 .w-loot     { --g: #A4C93A; --gi: #1D2A06; --gd: #40590C; --gb: #55751A; --gb-lip: #32470B; --t: #2C3D0E; --ti: #FFFFFF; --tc: rgba(12, 18, 0, 0.4); }
 .w-ships    { --g: #17548F; --gi: #FFFFFF; --gd: #0A2C50; --gb: #1C66A6; --gb-lip: #0D3F6E; --t: #0E355C; --ti: #FFFFFF; --tc: rgba(0, 14, 34, 0.45); }

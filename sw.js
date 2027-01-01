@@ -1,6 +1,6 @@
 /* Offline support: keeps the app on the phone so it opens without internet.
    Bump VERSION on every release so phones pick up the new files. */
-const VERSION = 'blueline-3.3.2';
+const VERSION = 'blueline-3.4.0';
 const KEEP = ['blueline-runtime', 'blueline-data'];
 const SHELL = [
   './',
@@ -30,6 +30,8 @@ const SHELL = [
   './js/games/words.js',
   './js/games/fuse-prompts.js',
   './js/games/fuse.js',
+  './js/games/press-data.js',
+  './js/games/press.js',
   './js/games/imposter-data.js',
   './js/games/imposter.js',
   './js/art.js',
@@ -39,6 +41,8 @@ const SHELL = [
   './js/games/lucky-view.js',
   './js/games/measure-view.js',
   './js/games/imposter-view.js',
+  './js/games/press-art.js',
+  './js/games/press-view.js',
   './js/games/eights-view.js',
   './js/games/moreless-view.js',
   './js/games/words-view.js',
@@ -54,6 +58,7 @@ const SHELL = [
   './js/menus/lucky-menu.js',
   './js/menus/quiz-menu.js',
   './js/menus/imposter-menu.js',
+  './js/menus/press-menu.js',
   './js/menus/eights-menu.js',
   './js/menus/words-menu.js',
   './js/menus/drop-menu.js',

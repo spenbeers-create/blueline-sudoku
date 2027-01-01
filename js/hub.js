@@ -10,6 +10,7 @@
 
   // Every game, in the order the main screen shows them.
   const GAMES = [
+    { id: 'press', wide: true, tag: 'Fool everyone with a fake' },
     { id: 'fuse', wide: true, tag: 'Type a word before it blows' },
     { id: 'lucky', tag: 'Flip or stay' },
     { id: 'measure', tag: 'How tall is it?' },
